@@ -63,7 +63,7 @@ tar -xjf "$DL/strongswan-$SWAN_VER.tar.bz2" -C "$SRC"
  CFLAGS="-O2 -mno-ms-bitfields" CPPFLAGS="-I$OSSL/include" LDFLAGS="-L$OSSL/lib" \
  PKG_CONFIG_PATH="$OSSL/lib/pkgconfig" \
  ./configure --host=$HOST --prefix="$DIST" \
-	--disable-defaults --enable-ikev2 --enable-static --disable-shared \
+	--disable-defaults --enable-ikev2 --enable-monolithic --enable-static --disable-shared \
 	--enable-svc --enable-socket-win --enable-kernel-iph --enable-kernel-wfp --enable-winhttp \
 	--enable-libipsec \
 	--enable-openssl --enable-drbg --enable-nonce \
