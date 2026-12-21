@@ -1,0 +1,47 @@
+diff -ru a/src/libcharon/plugins/kernel_libipsec/kernel_libipsec_router.c b/src/libcharon/plugins/kernel_libipsec/kernel_libipsec_router.c
+--- a/src/libcharon/plugins/kernel_libipsec/kernel_libipsec_router.c	2026-12-21 22:45:10.665524758 +0100
++++ b/src/libcharon/plugins/kernel_libipsec/kernel_libipsec_router.c	2026-12-21 22:50:24.411471108 +0100
+@@ -319,8 +319,13 @@
+  */
+ static bool set_nonblock(int socket)
+ {
++#ifdef WIN32
++	u_long on = 1;
++	return ioctlsocket(socket, FIONBIO, &on) == 0;
++#else
+ 	int flags = fcntl(socket, F_GETFL);
+ 	return flags != -1 && fcntl(socket, F_SETFL, flags | O_NONBLOCK) != -1;
++#endif
+ }
+ 
+ /*
+@@ -344,7 +349,12 @@
+ 		.esp_handler = lib->get(lib, "kernel-libipsec-esp-handler"),
+ 	);
+ 
++#ifdef WIN32
++	/* poll() only works on sockets on Windows */
++	if (socketpair(AF_INET, SOCK_STREAM, 0, this->notify) != 0 ||
++#else
+ 	if (pipe(this->notify) != 0 ||
++#endif
+ 		!set_nonblock(this->notify[0]) || !set_nonblock(this->notify[1]))
+ 	{
+ 		DBG1(DBG_KNL, "creating notify pipe for kernel-libipsec router failed");
+diff -ru a/src/libstrongswan/networking/tun_device.c b/src/libstrongswan/networking/tun_device.c
+--- a/src/libstrongswan/networking/tun_device.c	2026-12-21 22:45:10.649603508 +0100
++++ b/src/libstrongswan/networking/tun_device.c	2026-12-21 22:45:10.700795590 +0100
+@@ -31,7 +31,12 @@
+ #define TUN_DEVICE_NOT_SUPPORTED
+ #endif
+ 
+-#ifdef TUN_DEVICE_NOT_SUPPORTED
++#if defined(WIN32)
++
++/* Wintun backend (CloisonOS Windows client) */
++#include "tun_device_wintun.c"
++
++#elif defined(TUN_DEVICE_NOT_SUPPORTED)
+ 
+ tun_device_t *tun_device_create(const char *name_tmpl)
+ {
