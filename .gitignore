@@ -1,0 +1,13 @@
+# Binaires et dépendances compilés
+/target/
+/build/
+/dist/
+*.msi
+*.exe
+*.dll
+*.pdb
+# Secrets et certificats de test : jamais versionnés
+*.p12
+*.pfx
+*.key
+.env
