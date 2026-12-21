@@ -35,15 +35,22 @@ sh scripts/build-wsl.sh
 - **Sources épinglées** et vérifiées par SHA-256 :
   - OpenSSL 3.5.10, branche à support long ;
   - strongSwan 6.2.0, dont la signature GPG a été vérifiée avec la clé de publication `948F158A4E76A27BF3D07532DF42C170B34DBA77`.
+- **Wintun 0.14.1**, empreinte publiée sur wintun.net vérifiée. `wintun.dll` (amd64) est livrée sans modification à côté des exécutables, ce que permet sa licence pour un logiciel qui n'utilise que l'API de `wintun.h`.
+- **Correctifs strongSwan** (`patches/strongswan/`, étape 1B) :
+  - couche Wintun pour `tun_device` (`tun_device_wintun.c`, sous la licence de strongSwan) ;
+  - dans le routeur de `kernel-libipsec` : paire de sockets au lieu d'un tube, et mode non bloquant par `ioctlsocket` ;
+  - un fil de réveil relaie l'événement de lecture de Wintun vers une paire de sockets, que `poll()` sait surveiller sous Windows ;
+  - `wintun.dll` est chargée seulement depuis le dossier de l'application ou `System32`.
 - **Configuration minimale** :
   - IKEv2 seul, OpenSSL ;
   - service Windows (`charon-svc`), `kernel-wfp`, `kernel-iph`, `socket-win`, `winhttp` ;
-  - bibliothèque ESP en espace utilisateur (`libipsec`), pour l'étape 1B ;
+  - ESP en espace utilisateur : `libipsec` et `kernel-libipsec`, avec Wintun ;
   - VICI, `swanctl`, `pki`.
 - **Résultat** : `build/dist/`, à copier sur la **VM Windows de test**, jamais sur un poste de travail.
 
 **Limites connues du prototype** (client-windows#1) :
-- pas encore de carte virtuelle Wintun : la couche est à écrire ;
+- couche Wintun **compilée mais pas encore éprouvée** sur Windows : l'essai est à faire sur la VM de test ;
+- `kernel-wfp` et `kernel-libipsec` sont tous deux compilés. Pour la voie Wintun, il faut ne charger que `kernel-libipsec` (liste `charon.load`) et imposer l'encapsulation UDP (`encap = yes`), car l'ESP brut n'est pas pris en charge ;
 - pas d'accès aux clés du magasin Windows : le certificat de test est un fichier, sur le banc seulement ;
 - VICI écoute sur `127.0.0.1:4502` sans authentification, ce qui n'est tolérable que sur une VM isolée.
 

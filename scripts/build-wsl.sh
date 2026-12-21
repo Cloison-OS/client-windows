@@ -20,6 +20,12 @@ OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-$OPENSS
 SWAN_VER=6.2.0
 SWAN_SHA256=d67e527b9d5c4293e5f018e58736e2617f51a2c1761665ca1b6ff34cf3a0421c
 SWAN_URL=https://download.strongswan.org/strongswan-$SWAN_VER.tar.bz2
+# Wintun 0.14.1 (carte virtuelle signée, DLL redistribuable sans modification avec un
+# logiciel qui n'utilise que l'API de wintun.h) : empreinte publiée sur wintun.net.
+WINTUN_VER=0.14.1
+WINTUN_SHA256=07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+WINTUN_URL=https://www.wintun.net/builds/wintun-$WINTUN_VER.zip
+PATCHES=$(pwd)/patches/strongswan
 
 ROOT=$(pwd)/build
 DL=$ROOT/dl
@@ -45,6 +51,8 @@ fetch() { # url sha256
 echo "== Sources"
 fetch "$OPENSSL_URL" "$OPENSSL_SHA256"
 fetch "$SWAN_URL" "$SWAN_SHA256"
+fetch "$WINTUN_URL" "$WINTUN_SHA256"
+rm -rf "$SRC/wintun" && unzip -q -o "$DL/wintun-$WINTUN_VER.zip" -d "$SRC"
 
 echo "== OpenSSL $OPENSSL_VER (MinGW-w64, DLL)"
 if [ ! -f "$OSSL/lib64/libcrypto.dll.a" ] && [ ! -f "$OSSL/lib/libcrypto.dll.a" ]; then
@@ -56,16 +64,22 @@ if [ ! -f "$OSSL/lib64/libcrypto.dll.a" ] && [ ! -f "$OSSL/lib/libcrypto.dll.a" 
 	 make -j"$JOBS" >/dev/null && make install_sw >/dev/null)
 fi
 
-echo "== strongSwan $SWAN_VER (IKEv2 seul, service Windows)"
+echo "== strongSwan $SWAN_VER (IKEv2 seul, service Windows, ESP en espace utilisateur avec Wintun)"
 rm -rf "$SRC/strongswan-$SWAN_VER" "$DIST"
 tar -xjf "$DL/strongswan-$SWAN_VER.tar.bz2" -C "$SRC"
+# Couche Wintun pour tun_device et correctifs Windows (client-windows#1, étape 1B)
+cp "$SRC/wintun/include/wintun.h" "$SRC/strongswan-$SWAN_VER/src/libstrongswan/networking/"
+(cd "$PATCHES" && find src -type f -name '*.c' -exec cp {} "$SRC/strongswan-$SWAN_VER/{}" \;)
+for p in "$PATCHES"/*.patch; do
+	patch -s -p1 -d "$SRC/strongswan-$SWAN_VER" < "$p"
+done
 (cd "$SRC/strongswan-$SWAN_VER" &&
- CFLAGS="-O2 -mno-ms-bitfields" CPPFLAGS="-I$OSSL/include" LDFLAGS="-L$OSSL/lib" \
+ CFLAGS="-O2 -mno-ms-bitfields" CPPFLAGS="-I$OSSL/include" LDFLAGS="-L$OSSL/lib" LIBS="-liphlpapi" \
  PKG_CONFIG_PATH="$OSSL/lib/pkgconfig" \
  ./configure --host=$HOST --prefix="$DIST" \
 	--disable-defaults --enable-ikev2 --enable-monolithic --enable-static --disable-shared \
 	--enable-svc --enable-socket-win --enable-kernel-iph --enable-kernel-wfp --enable-winhttp \
-	--enable-libipsec \
+	--enable-libipsec --enable-kernel-libipsec \
 	--enable-openssl --enable-drbg --enable-nonce \
 	--enable-x509 --enable-constraints --enable-revocation --enable-pubkey \
 	--enable-pem --enable-pkcs1 --enable-pkcs8 \
@@ -74,6 +88,7 @@ tar -xjf "$DL/strongswan-$SWAN_VER.tar.bz2" -C "$SRC"
  make -j"$JOBS" >"$ROOT/make.log" 2>&1 || { tail -40 "$ROOT/make.log"; exit 1; }
  make install >/dev/null)
 cp "$OSSL"/bin/libcrypto-*.dll "$DIST/bin/" 2>/dev/null || true
+cp "$SRC/wintun/bin/amd64/wintun.dll" "$DIST/bin/"
 
 echo "== Résultat : $DIST"
 find "$DIST" -type f \( -name '*.exe' -o -name '*.dll' \) -exec ls -l {} \; | awk '{print $5, $9}' | sed "s|$DIST/||"
