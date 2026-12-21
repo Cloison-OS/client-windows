@@ -11,3 +11,4 @@
 *.pfx
 *.key
 .env
+/build/

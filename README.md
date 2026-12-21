@@ -22,6 +22,31 @@ Client nomade Windows de CloisonOS ([ADR-0033](https://github.com/Cloison-OS/doc
 - **Méthode cible** : à arbitrer, dans une seconde partie. Options : carte PIV avec PIN, certificat puis EAP avec TOTP, ou certificat de courte durée après une connexion forte.
 - **Exclu** ([ADR-0009](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0009-crypto-policy.md)) : la méthode 1 (RSA avec SHA-1), EAP-MSCHAPv2, le mot de passe seul.
 
+## Compilation du prototype (lot 1)
+
+Compilation croisée depuis WSL/Ubuntu avec MinGW-w64. La CI GitHub viendra pour les versions officielles.
+
+```sh
+sudo apt install gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev \
+    autoconf automake libtool pkg-config gperf bison flex
+sh scripts/build-wsl.sh
+```
+
+- **Sources épinglées** et vérifiées par SHA-256 :
+  - OpenSSL 3.5.10, branche à support long ;
+  - strongSwan 6.2.0, dont la signature GPG a été vérifiée avec la clé de publication `948F158A4E76A27BF3D07532DF42C170B34DBA77`.
+- **Configuration minimale** :
+  - IKEv2 seul, OpenSSL ;
+  - service Windows (`charon-svc`), `kernel-wfp`, `kernel-iph`, `socket-win`, `winhttp` ;
+  - bibliothèque ESP en espace utilisateur (`libipsec`), pour l'étape 1B ;
+  - VICI, `swanctl`, `pki`.
+- **Résultat** : `build/dist/`, à copier sur la **VM Windows de test**, jamais sur un poste de travail.
+
+**Limites connues du prototype** (client-windows#1) :
+- pas encore de carte virtuelle Wintun : la couche est à écrire ;
+- pas d'accès aux clés du magasin Windows : le certificat de test est un fichier, sur le banc seulement ;
+- VICI écoute sur `127.0.0.1:4502` sans authentification, ce qui n'est tolérable que sur une VM isolée.
+
 ## Licence
 
 Code propre au dépôt : [BSD-2-Clause](LICENSE).
