@@ -113,12 +113,14 @@ Chaque version publie, sur la page des versions GitHub :
 
 ### Vérifier une version, avant toute installation
 
-Empreinte du certificat de signature des versions : **à publier** (clé pas encore créée, `scripts/new-release-key.sh`).
+Empreinte du certificat de signature des versions : `4ac7fc9e53d63ca974d947beb8974cf8f2c9c095b47dbda92881389b35cb75b6`
+
+Certificat auto-signé ECDSA P-384, valable jusqu'au 22 décembre 2031, usage signature seulement : [`signature/cloisonos-release-signing.crt`](signature/cloisonos-release-signing.crt). La signature `SHA256SUMS.p7s` le contient déjà : c'est l'empreinte ci-dessus qui fait foi. Comparer avec celle publiée sur un autre canal (site, documentation) avant la première installation.
 
 Dans PowerShell, sans élévation, dans le dossier des fichiers téléchargés (Windows seul, aucun outil tiers) :
 
 ```powershell
-$attendu = '<empreinte publiée ci-dessus>'
+$attendu = '4ac7fc9e53d63ca974d947beb8974cf8f2c9c095b47dbda92881389b35cb75b6'
 Add-Type -AssemblyName System.Security
 $cms = New-Object System.Security.Cryptography.Pkcs.SignedCms ((New-Object System.Security.Cryptography.Pkcs.ContentInfo (,[IO.File]::ReadAllBytes("$PWD\SHA256SUMS")))), $true)
 $cms.Decode([IO.File]::ReadAllBytes("$PWD\SHA256SUMS.p7s"))
@@ -146,7 +148,7 @@ Tant qu'aucun certificat de signature de code n'est disponible, le `.msi` et les
    Résultat dans `build/release/`. Ses binaires diffèrent de ceux de la CI, car les versions de MinGW et de GCC ne sont pas les mêmes.
 2. **Étiquette signée** `v<version>` sur `main` : le workflow `Version` (`.github/workflows/release.yml`) construit, ajoute l'attestation de provenance GitHub, refait une construction indépendante dans un autre chemin et la compare (fichiers livrés et `.zip` identiques), puis crée une **version brouillon, non signée**. Un lancement manuel du workflow construit et compare, sans version.
 3. **Construction indépendante** par le porteur, dans le même système que la CI (Ubuntu 24.04, image épinglée par empreinte, podman ou docker) : `sh scripts/build-container.sh <version> v<version>`.
-4. **Signature hors ligne** par le porteur : `sh scripts/sign-release.sh v<version> <certificat> <clé>`. Le script :
+4. **Signature hors ligne** par le porteur : `sh scripts/sign-release.sh v<version> signature/cloisonos-release-signing.crt <clé>`. La phrase de passe de la clé est demandée, ou lue selon `SIGN_PASSIN` (syntaxe `-passin` d'OpenSSL, par exemple `fd:3`), pour ne jamais l'écrire sur disque. Le script :
    - vérifie l'attestation de chaque paquet et `SHA256SUMS` ;
    - exige que les fichiers livrés et le `.zip` soient identiques à la construction indépendante ;
    - signe `SHA256SUMS`, vérifie la signature et l'empreinte du certificat épinglée ci-dessus ;
