@@ -1,0 +1,241 @@
+CloisonOS (client-windows#4) : adresses virtuelles sous Windows.
+
+strongSwan 6.2.0 pour Windows ne pose pas d'adresse virtuelle : add_ip() et del_ip() de
+kernel-iph renvoient NOT_SUPPORTED, et manage_route() ne trouve une interface que par son nom
+d'adaptateur (GUID), pas par l'alias de l'interface Wintun de kernel-libipsec (« ipsec0 »).
+De plus, ike_sa n'appelle add_ip() que si l'adresse locale est sur une interface connue, ce
+qui n'est pas le cas de la boucle locale du relais TCP (127.0.0.1).
+
+- kernel-iph add_ip() : adresse posée par CreateUnicastIpAddressEntry() sur l'interface
+  install_virtual_ip_on (l'interface TUN de kernel-libipsec), à défaut celle demandée ;
+  del_ip() la retire.
+- kernel-iph manage_route() : repli sur l'alias de l'interface.
+- ike_sa (WIN32 seulement) : repli sur install_virtual_ip_on quand l'adresse locale n'est
+  sur aucune interface connue.
+
+diff -ruN a/src/libcharon/plugins/kernel_iph/kernel_iph_net.c b/src/libcharon/plugins/kernel_iph/kernel_iph_net.c
+--- a/src/libcharon/plugins/kernel_iph/kernel_iph_net.c
++++ b/src/libcharon/plugins/kernel_iph/kernel_iph_net.c
+@@ -75,9 +75,32 @@
+ 	 * Roam event due to address change?
+ 	 */
+ 	bool roam_address;
++
++	/**
++	 * Installed virtual IPs, as vip_t (CloisonOS, client-windows#4)
++	 */
++	linked_list_t *vips;
+ };
+ 
+ /**
++ * Virtual IP installed on an interface by add_ip() (CloisonOS, client-windows#4)
++ */
++typedef struct {
++	/** virtual IP */
++	host_t *ip;
++	/** interface it is installed on */
++	NET_LUID luid;
++	/** prefix length */
++	uint8_t prefix;
++} vip_t;
++
++static void vip_destroy(vip_t *vip)
++{
++	vip->ip->destroy(vip->ip);
++	free(vip);
++}
++
++/**
+  * Interface entry
+  */
+ typedef struct  {
+@@ -599,18 +622,134 @@
+ 	return NULL;
+ }
+ 
++/**
++ * Look up an interface by name: the adapter name (GUID) used in the interface
++ * list, or else its alias (friendly name), such as the Wintun adapter created
++ * by kernel-libipsec. CloisonOS, client-windows#4.
++ */
++static bool name2luid(private_kernel_iph_net_t *this, char *name, NET_LUID *luid)
++{
++	enumerator_t *enumerator;
++	iface_t *entry;
++	WCHAR wname[IF_MAX_STRING_SIZE + 1];
++	bool found = FALSE;
++
++	if (!name)
++	{
++		return FALSE;
++	}
++	this->mutex->lock(this->mutex);
++	enumerator = this->ifaces->create_enumerator(this->ifaces);
++	while (enumerator->enumerate(enumerator, &entry))
++	{
++		if (streq(name, entry->ifname))
++		{
++			found = ConvertInterfaceIndexToLuid(entry->ifindex, luid) == NO_ERROR;
++			break;
++		}
++	}
++	enumerator->destroy(enumerator);
++	this->mutex->unlock(this->mutex);
++
++	if (!found &&
++		MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, countof(wname)) > 0)
++	{
++		found = ConvertInterfaceAliasToLuid(wname, luid) == NO_ERROR;
++	}
++	return found;
++}
++
++/**
++ * Virtual IPs go on the TUN device of kernel-libipsec when there is one, as
++ * kernel-netlink does with install_virtual_ip_on; the interface of the local
++ * address otherwise. CloisonOS, client-windows#4.
++ */
+ METHOD(kernel_net_t, add_ip, status_t,
+ 	private_kernel_iph_net_t *this, host_t *virtual_ip, int prefix,
+ 	char *iface_name)
+ {
+-	return NOT_SUPPORTED;
++	MIB_UNICASTIPADDRESS_ROW row;
++	char *name;
++	vip_t *vip;
++	ULONG ret;
++
++	name = lib->settings->get_str(lib->settings, "%s.install_virtual_ip_on",
++								  iface_name, lib->ns);
++	if (prefix < 0)
++	{
++		prefix = virtual_ip->get_family(virtual_ip) == AF_INET ? 32 : 128;
++	}
++	InitializeUnicastIpAddressEntry(&row);
++	if (!name2luid(this, name, &row.InterfaceLuid))
++	{
++		DBG1(DBG_KNL, "interface '%s' for virtual IP %H not found",
++			 name ?: "", virtual_ip);
++		return NOT_FOUND;
++	}
++	memcpy(&row.Address, virtual_ip->get_sockaddr(virtual_ip),
++		   *virtual_ip->get_sockaddr_len(virtual_ip));
++	row.OnLinkPrefixLength = prefix;
++	row.DadState = IpDadStatePreferred;
++	ret = CreateUnicastIpAddressEntry(&row);
++	if (ret != NO_ERROR && ret != ERROR_OBJECT_ALREADY_EXISTS)
++	{
++		DBG1(DBG_KNL, "installing virtual IP %H on '%s' failed: 0x%08lx",
++			 virtual_ip, name, ret);
++		return FAILED;
++	}
++	DBG1(DBG_KNL, "virtual IP %H installed on '%s'", virtual_ip, name);
++
++	INIT(vip,
++		.ip = virtual_ip->clone(virtual_ip),
++		.luid = row.InterfaceLuid,
++		.prefix = prefix,
++	);
++	this->mutex->lock(this->mutex);
++	this->vips->insert_last(this->vips, vip);
++	this->mutex->unlock(this->mutex);
++	return SUCCESS;
+ }
+ 
+ METHOD(kernel_net_t, del_ip, status_t,
+ 	private_kernel_iph_net_t *this, host_t *virtual_ip, int prefix,
+ 	bool wait)
+ {
+-	return NOT_SUPPORTED;
++	MIB_UNICASTIPADDRESS_ROW row;
++	enumerator_t *enumerator;
++	vip_t *vip, *found = NULL;
++	ULONG ret;
++
++	this->mutex->lock(this->mutex);
++	enumerator = this->vips->create_enumerator(this->vips);
++	while (enumerator->enumerate(enumerator, &vip))
++	{
++		if (vip->ip->ip_equals(vip->ip, virtual_ip))
++		{
++			this->vips->remove_at(this->vips, enumerator);
++			found = vip;
++			break;
++		}
++	}
++	enumerator->destroy(enumerator);
++	this->mutex->unlock(this->mutex);
++
++	if (!found)
++	{
++		return NOT_FOUND;
++	}
++	InitializeUnicastIpAddressEntry(&row);
++	row.InterfaceLuid = found->luid;
++	memcpy(&row.Address, found->ip->get_sockaddr(found->ip),
++		   *found->ip->get_sockaddr_len(found->ip));
++	row.OnLinkPrefixLength = found->prefix;
++	ret = DeleteUnicastIpAddressEntry(&row);
++	vip_destroy(found);
++	if (ret != NO_ERROR && ret != ERROR_NOT_FOUND)
++	{
++		DBG1(DBG_KNL, "removing virtual IP %H failed: 0x%08lx", virtual_ip, ret);
++		return FAILED;
++	}
++	return SUCCESS;
+ }
+ 
+ /**
+@@ -648,7 +787,15 @@
+ 
+ 	if (!row.InterfaceIndex)
+ 	{
+-		return NOT_FOUND;
++		/* TUN device of kernel-libipsec, known by its alias (CloisonOS) */
++		NET_LUID luid;
++
++		if (!name2luid(this, name, &luid) ||
++			ConvertInterfaceLuidToIndex(&luid, &row.InterfaceIndex) != NO_ERROR)
++		{
++			DBG1(DBG_KNL, "interface '%s' for route not found", name ?: "");
++			return NOT_FOUND;
++		}
+ 	}
+ 	switch (dst.len)
+ 	{
+@@ -728,6 +875,7 @@
+ 	CloseHandle(this->router.hEvent);
+ 	this->mutex->destroy(this->mutex);
+ 	this->ifaces->destroy_function(this->ifaces, (void*)iface_destroy);
++	this->vips->destroy_function(this->vips, (void*)vip_destroy);
+ 	free(this);
+ }
+ 
+@@ -758,6 +906,7 @@
+ 		},
+ 		.mutex = mutex_create(MUTEX_TYPE_DEFAULT),
+ 		.ifaces = linked_list_create(),
++		.vips = linked_list_create(),
+ 	);
+ 	/* PIPINTERFACE_CHANGE_CALLBACK is not using WINAPI in MinGW, which seems
+ 	 * to be wrong. Force a cast to our WINAPI call */
+diff -ruN a/src/libcharon/sa/ike_sa.c b/src/libcharon/sa/ike_sa.c
+--- a/src/libcharon/sa/ike_sa.c
++++ b/src/libcharon/sa/ike_sa.c
+@@ -1065,7 +1065,15 @@
+ 		char *iface;
+ 
+ 		if (charon->kernel->get_interface(charon->kernel, this->my_host,
+-										  &iface))
++										  &iface)
++#ifdef WIN32
++			/* local address on no listed interface, such as the loopback of
++			 * the TCP relay: kernel-iph uses install_virtual_ip_on anyway
++			 * (CloisonOS, client-windows#4) */
++			|| (iface = strdupnull(lib->settings->get_str(lib->settings,
++								"%s.install_virtual_ip_on", NULL, lib->ns)))
++#endif
++			)
+ 		{
+ 			DBG1(DBG_IKE, "installing new virtual IP %H", ip);
+ 			if (charon->kernel->add_ip(charon->kernel, ip, -1,
