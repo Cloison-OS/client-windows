@@ -11,6 +11,10 @@
 # Usage : sh scripts/build-container.sh <version, ex. 0.0.1> [commit ou étiquette]
 set -eu
 
+# Même chemin de compilation que la CI : l'éditeur de liens MinGW trie la table des
+# importations selon le chemin complet des bibliothèques (libcrypto sous /home/runner/...,
+# avant les bibliothèques système sous /usr) ; un autre chemin changerait l'ordre des DLL.
+W=/home/runner/work/client-windows/client-windows
 IMAGE=docker.io/library/ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
 # Mêmes paquets que .github/workflows/release.yml, plus ce que l'image du runner fournit.
 DEPS="gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev autoconf automake
@@ -28,14 +32,14 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 
 "$ENGINE" run --rm --network=host \
 	-v "$(pwd):/src:ro" -v "$OUT:/out" \
-	-e SOURCE_DATE_EPOCH="$EPOCH" -e VERSION="$VERSION" -e DEPS="$DEPS" -e REF="$REF" \
+	-e SOURCE_DATE_EPOCH="$EPOCH" -e VERSION="$VERSION" -e DEPS="$DEPS" -e REF="$REF" -e W="$W" \
 	"$IMAGE" sh -euc '
 		export DEBIAN_FRONTEND=noninteractive
 		apt-get update -qq >/dev/null
 		apt-get install -y -qq --no-install-recommends $DEPS >/dev/null
 		git config --global --add safe.directory "*"
-		git clone -q /src /work/client-windows
-		cd /work/client-windows
+		git clone -q /src "$W"
+		cd "$W"
 		git -c advice.detachedHead=false checkout -q "$REF"
 		sh scripts/build-wsl.sh >/out/build.log 2>&1 || { tail -30 /out/build.log; exit 1; }
 		sh scripts/build-relay.sh

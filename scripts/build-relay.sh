@@ -27,10 +27,13 @@ git -C "$SRC" -c advice.detachedHead=false checkout -q --force "$HELPERS_COMMIT"
 
 CRATE=$SRC/cloison_ikev2_tcpd
 CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
+# Même date de référence que scripts/build-wsl.sh : celle du dernier commit de ce dépôt
+# (horodatage des en-têtes PE posé par l'éditeur de liens).
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+export SOURCE_DATE_EPOCH
 echo "== cloison-ikev2-tcpd ($HELPERS_COMMIT), $(cd "$CRATE" && rustc -V)"
 (cd "$CRATE" &&
  RUSTFLAGS="--remap-path-prefix=$CRATE=/build/cloison_ikev2_tcpd --remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rust" \
- SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0} \
  cargo build -q --locked --release --target "$TARGET")
 mkdir -p "$DIST/bin"
 cp "$CRATE/target/$TARGET/release/cloison-ikev2-tcpd.exe" "$DIST/bin/"
