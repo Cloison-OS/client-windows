@@ -13,6 +13,8 @@
 # Publication ensuite, après relecture : gh release edit <étiquette> --draft=false
 #
 # Usage : sh scripts/sign-release.sh <étiquette, ex. v0.0.1> <certificat.crt> <clé.key>
+# Phrase de passe : demandée, ou lue selon SIGN_PASSIN (syntaxe -passin d'OpenSSL, ex. fd:3),
+# pour la passer depuis le gestionnaire de mots de passe sans l'écrire sur disque.
 set -eu
 
 REPO=Cloison-OS/client-windows
@@ -51,9 +53,9 @@ diff -u "$LOCAL" "CloisonOS-$VERSION-MANIFEST.sha256"
 cmp "../../build-container/release/CloisonOS-$VERSION.zip" "CloisonOS-$VERSION.zip"
 echo "   fichiers livrés et .zip identiques à la construction indépendante"
 
-echo "== Signature (phrase de passe de la clé demandée)"
+echo "== Signature"
 openssl cms -sign -binary -in SHA256SUMS -signer "$CRT" -inkey "$KEY" -md sha384 \
-	-outform DER -out SHA256SUMS.p7s
+	${SIGN_PASSIN:+-passin "$SIGN_PASSIN"} -outform DER -out SHA256SUMS.p7s
 openssl cms -verify -binary -inform DER -in SHA256SUMS.p7s -content SHA256SUMS \
 	-certfile "$CRT" -CAfile "$CRT" -purpose any -out /dev/null
 echo "   signature vérifiée, certificat $FP"
