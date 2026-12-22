@@ -1,0 +1,30 @@
+---
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  powershell:
+    name: PowerShell (analyse, tests)
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Windows PowerShell 5.1, celui des postes (pas PowerShell 7). PSScriptAnalyzer est
+      # celui de l'image du runner : aucun module téléchargé depuis la PowerShell Gallery.
+      - name: Contrôles PowerShell
+        shell: powershell
+        run: powershell.exe -NoProfile -NonInteractive -STA -File ci\check-powershell.ps1

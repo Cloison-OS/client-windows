@@ -90,6 +90,8 @@ Le profil est copié sous `%ProgramData%\CloisonOS\profiles\<nom>\`, héritage d
 
 **Tests** (sans service ni élévation) : `powershell.exe -NoProfile -STA -File gui\tests\Test-Client.ps1`. 45 contrôles passent sur Windows PowerShell 5.1, dont le chargement de la fenêtre.
 
+**CI** (`.github/workflows/ci.yml`, runner Windows Server 2025, Windows PowerShell 5.1) : `ci\check-powershell.ps1` contrôle l'encodage (UTF-8 avec BOM, sans lequel PowerShell 5.1 corrompt les accents), l'analyse syntaxique, PSScriptAnalyzer (celui de l'image, rien n'est téléchargé ; règles dans `ci\PSScriptAnalyzerSettings.psd1`) et lance les tests. La même commande tourne sur le poste.
+
 **Limites connues de la phase zéro** :
 - **clé du poste en fichier**, lisible par le compte de l'utilisateur, car `swanctl` la lit et la transmet au service. Banc seulement, en attendant le module CNG (lot 2) ;
 - VICI en TCP local sans authentification (tube nommé avec liste d'accès en v1) ;

@@ -208,9 +208,15 @@ function Start-Relay($p) {
 	Watch-Stream $state.Relay 'err' 'relais : '
 }
 
+function Stop-ChildProcess($Process) {
+	# Le processus peut s'être arrêté entre le test et l'arrêt : ce n'est pas une erreur.
+	if ($null -eq $Process -or $Process.HasExited) { return }
+	try { $Process.Kill() } catch [System.InvalidOperationException] { Write-Verbose "déjà arrêté : $($_.Exception.Message)" }
+}
+
 function Stop-Relay {
 	if ($state.Relay -and -not $state.Relay.HasExited) {
-		try { $state.Relay.Kill() } catch { }
+		Stop-ChildProcess $state.Relay
 		Add-Log 'Relais TCP arrêté.'
 	}
 	$state.Relay = $null
@@ -304,8 +310,8 @@ $ui.ProfileList.add_SelectionChanged({ Show-ProfileDetail; Set-State 'Disconnect
 
 # Fermer la fenêtre la range dans la barre des tâches ; « Quitter » arrête l'interface.
 $window.add_Closing({
-	param($sender, $e)
-	if (-not $state.Quitting) { $e.Cancel = $true; $window.Hide() }
+	# $args[1] : CancelEventArgs de l'événement Closing.
+	if (-not $state.Quitting) { $args[1].Cancel = $true; $window.Hide() }
 })
 
 $timer = New-Object System.Windows.Threading.DispatcherTimer
@@ -341,8 +347,9 @@ try {
 } finally {
 	$timer.Stop()
 	Stop-Relay
-	foreach ($p in $state.Log, $state.Step) { if ($p -and -not $p.HasExited) { try { $p.Kill() } catch { } } }
-	if ($state.Poll -and -not $state.Poll.Process.HasExited) { try { $state.Poll.Process.Kill() } catch { } }
+	Stop-ChildProcess $state.Log
+	Stop-ChildProcess $state.Step
+	if ($state.Poll) { Stop-ChildProcess $state.Poll.Process }
 	$notify.Visible = $false
 	$notify.Dispose()
 }
