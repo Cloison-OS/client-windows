@@ -1,0 +1,146 @@
+diff -ruN a/src/libstrongswan/library.c b/src/libstrongswan/library.c
+--- a/src/libstrongswan/library.c
++++ b/src/libstrongswan/library.c
+@@ -35,6 +35,43 @@
+ #define STRONGSWAN_CONF NULL
+ #endif
+ 
++#ifdef WIN32
++/**
++ * Chemin <dossier de l'exécutable>\..\etc\<rel> (CloisonOS, client-windows#6).
++ * Sous Windows, un chemin absolu compilé (« /home/... », « /usr/... ») désigne la racine du
++ * lecteur courant, où tout utilisateur peut créer un dossier : un service SYSTEM y lirait une
++ * configuration déposée par un utilisateur. Les binaires étant sous Program Files, modifiable
++ * par les seuls administrateurs, on dérive le chemin de celui de l'exécutable.
++ */
++static char *cloison_win32_path(const char *rel)
++{
++	char path[MAX_PATH], *pos;
++	DWORD len;
++	int i;
++
++	len = GetModuleFileNameA(NULL, path, sizeof(path));
++	if (len == 0 || len >= sizeof(path))
++	{
++		return NULL;
++	}
++	for (i = 0; i < 2; i++)
++	{
++		pos = strrchr(path, '\\');
++		if (!pos)
++		{
++			return NULL;
++		}
++		*pos = '\0';
++	}
++	if (snprintf(pos, sizeof(path) - (pos - path), "\\etc\\%s", rel) >=
++		(int)(sizeof(path) - (pos - path)))
++	{
++		return NULL;
++	}
++	return strdup(path);
++}
++#endif /* WIN32 */
++
+ typedef struct private_library_t private_library_t;
+ 
+ /**
+@@ -352,7 +389,13 @@
+ 			.get = _get,
+ 			.set = _set,
+ 			.ns = strdup(namespace ?: "libstrongswan"),
++#ifdef WIN32
++			.conf = settings ? strdup(settings) :
++					getenv("STRONGSWAN_CONF") ? strdup(getenv("STRONGSWAN_CONF")) :
++					cloison_win32_path("strongswan.conf"),
++#else
+ 			.conf = strdupnull(settings ?: (getenv("STRONGSWAN_CONF") ?: STRONGSWAN_CONF)),
++#endif
+ 		},
+ 		.ref = 1,
+ 	);
+diff -ruN a/src/libstrongswan/plugins/openssl/openssl_plugin.c b/src/libstrongswan/plugins/openssl/openssl_plugin.c
+--- a/src/libstrongswan/plugins/openssl/openssl_plugin.c
++++ b/src/libstrongswan/plugins/openssl/openssl_plugin.c
+@@ -926,8 +926,15 @@
+ #if OPENSSL_VERSION_NUMBER >= 0x10100000L
+ 	/* note that we can't call OPENSSL_cleanup() when the plugin is destroyed
+ 	 * as we couldn't initialize the library again afterwards */
++#ifdef WIN32
++	/* CloisonOS (client-windows#6) : pas de fichier openssl.cnf. Son chemin compilé
++	 * (OPENSSLDIR) désignerait, sous Windows, un dossier que tout utilisateur peut créer
++	 * à la racine du lecteur ; le service SYSTEM le chargerait. */
++	OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL);
++#else
+ 	OPENSSL_init_crypto(OPENSSL_INIT_LOAD_CONFIG |
+ 						OPENSSL_INIT_ENGINE_ALL_BUILTIN, NULL);
++#endif
+ #else /* OPENSSL_VERSION_NUMBER */
+ 	threading_init();
+ #ifndef OPENSSL_IS_BORINGSSL
+diff -ruN a/src/swanctl/swanctl.c b/src/swanctl/swanctl.c
+--- a/src/swanctl/swanctl.c
++++ b/src/swanctl/swanctl.c
+@@ -28,6 +28,44 @@
+  */
+ char *swanctl_dir;
+ 
++#ifdef WIN32
++/**
++ * Chemin <dossier de l'exécutable>\..\etc\<rel> (CloisonOS, client-windows#6).
++ * Sous Windows, un chemin absolu compilé (« /home/... », « /usr/... ») désigne la racine du
++ * lecteur courant, où tout utilisateur peut créer un dossier : un service SYSTEM y lirait une
++ * configuration déposée par un utilisateur. Les binaires étant sous Program Files, modifiable
++ * par les seuls administrateurs, on dérive le chemin de celui de l'exécutable.
++ */
++static char *cloison_win32_path(const char *rel)
++{
++	char path[MAX_PATH], *pos;
++	DWORD len;
++	int i;
++
++	len = GetModuleFileNameA(NULL, path, sizeof(path));
++	if (len == 0 || len >= sizeof(path))
++	{
++		return NULL;
++	}
++	for (i = 0; i < 2; i++)
++	{
++		pos = strrchr(path, '\\');
++		if (!pos)
++		{
++			return NULL;
++		}
++		*pos = '\0';
++	}
++	if (snprintf(pos, sizeof(path) - (pos - path), "\\etc\\%s", rel) >=
++		(int)(sizeof(path) - (pos - path)))
++	{
++		return NULL;
++	}
++	return strdup(path);
++}
++#endif /* WIN32 */
++
++
+ /*
+  * Described in header
+  */
+@@ -148,7 +186,17 @@
+ 		exit(SS_RC_INITIALIZATION_FAILED);
+ 	}
+ 
++#ifdef WIN32
++	swanctl_dir = getenv("SWANCTL_DIR") ? strdup(getenv("SWANCTL_DIR")) :
++										  cloison_win32_path("swanctl");
++	if (!swanctl_dir)
++	{
++		fprintf(stderr, "swanctl directory not found\n");
++		exit(SS_RC_INITIALIZATION_FAILED);
++	}
++#else
+ 	swanctl_dir = strdup(getenv("SWANCTL_DIR") ?: SWANCTLDIR);
++#endif
+ 
+ 	/* suppress log message when spawning threads by default */
+ 	level = dbg_default_get_level_group(DBG_JOB);

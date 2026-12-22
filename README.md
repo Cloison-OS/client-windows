@@ -43,14 +43,14 @@ sh scripts/build-wsl.sh
   - `wintun.dll` est chargée seulement depuis le dossier de l'application ou `System32`.
 - **Configuration minimale** :
   - IKEv2 seul, OpenSSL ;
-  - service Windows (`charon-svc`), `kernel-wfp`, `kernel-iph`, `socket-win`, `winhttp` ;
+  - service Windows (`charon-svc`), `kernel-iph`, `socket-win`, `winhttp` ;
   - ESP en espace utilisateur : `libipsec` et `kernel-libipsec`, avec Wintun ;
   - VICI, `swanctl`, `pki`.
 - **Résultat** : `build/dist/`, à copier sur la **VM Windows de test**, jamais sur un poste de travail.
 
 **Limites connues du prototype** (client-windows#1) :
 - couche Wintun **compilée mais pas encore éprouvée** sur Windows : l'essai est à faire sur la VM de test ;
-- `kernel-wfp` et `kernel-libipsec` sont tous deux compilés. Pour la voie Wintun, il faut ne charger que `kernel-libipsec` (liste `charon.load`) et imposer l'encapsulation UDP (`encap = yes`), car l'ESP brut n'est pas pris en charge ;
+- l'ESP brut n'est pas pris en charge : l'encapsulation UDP est imposée (`encap = yes`) ;
 - pas d'accès aux clés du magasin Windows : le certificat de test est un fichier, sur le banc seulement ;
 - VICI écoute sur `127.0.0.1:4502` sans authentification, ce qui n'est tolérable que sur une VM isolée.
 
@@ -97,7 +97,76 @@ Le profil est copié sous `%ProgramData%\CloisonOS\profiles\<nom>\`, héritage d
 - VICI en TCP local sans authentification (tube nommé avec liste d'accès en v1) ;
 - ne fonctionne pas en Constrained Language Mode (postes sous WDAC) ;
 - **pas encore essayée face au service** : l'essai est à faire sur la VM Windows de test ;
-- installation et service (variable `STRONGSWAN_CONF`, dossier des journaux) : à la charge de l'installation (client-windows#6).
+- installation et service : par le `.msi` ou `tools\Install-CloisonOS.ps1` (voir Versions).
+
+## Versions (client-windows#6)
+
+Chaque version publie, sur la page des versions GitHub :
+
+| Fichier | Rôle |
+|---|---|
+| `CloisonOS-<version>.msi` | **installation recommandée** : service `cloison-nomade` (LocalSystem, démarrage automatique), fichiers sous `C:\Program Files\CloisonOS`, raccourci du menu Démarrer |
+| `CloisonOS-<version>.zip` | même contenu, pour l'inspection et les administrateurs (`tools\Install-CloisonOS.ps1`) |
+| `CloisonOS-<version>-sources.tar.gz` | sources correspondantes : dépôt, relais, archives de strongSwan, OpenSSL et Wintun (GPLv2 de strongSwan) |
+| `CloisonOS-<version>-MANIFEST.sha256` | empreinte de chaque fichier livré |
+| `SHA256SUMS`, `SHA256SUMS.p7s` | empreintes des trois paquets, et leur **signature** (CMS détaché, ECDSA P-384, SHA-384) |
+
+### Vérifier une version, avant toute installation
+
+Empreinte du certificat de signature des versions : **à publier** (clé pas encore créée, `scripts/new-release-key.sh`).
+
+Dans PowerShell, sans élévation, dans le dossier des fichiers téléchargés (Windows seul, aucun outil tiers) :
+
+```powershell
+$attendu = '<empreinte publiée ci-dessus>'
+Add-Type -AssemblyName System.Security
+$cms = New-Object System.Security.Cryptography.Pkcs.SignedCms ((New-Object System.Security.Cryptography.Pkcs.ContentInfo (,[IO.File]::ReadAllBytes("$PWD\SHA256SUMS")))), $true)
+$cms.Decode([IO.File]::ReadAllBytes("$PWD\SHA256SUMS.p7s"))
+$cms.CheckSignature($true)   # erreur si SHA256SUMS a été modifié
+$fp = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($cms.SignerInfos[0].Certificate.RawData) | ForEach-Object { $_.ToString('x2') })
+if ($fp -ne $attendu) { throw "Certificat inattendu : $fp" }
+foreach ($l in Get-Content .\SHA256SUMS) {
+    $h, $f = $l -split '  ', 2
+    if (Test-Path $f) { if ((Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $h) { throw "Empreinte différente : $f" } else { "$f : conforme" } }
+}
+```
+
+Installation :
+- **`.msi`** : une fois vérifié, `Unblock-File` sur le fichier, puis double-clic ou `msiexec /i CloisonOS-<version>.msi`. Le service Windows Installer installe lui-même, sans rien exécuter depuis le dossier de téléchargement.
+- **`.zip`** : une fois vérifié, `Unblock-File` sur l'archive, puis, **en administrateur**, l'extraire sous `C:\Program Files` (par exemple `Expand-Archive CloisonOS-<version>.zip 'C:\Program Files\CloisonOS-installation'`) et lancer `tools\Install-CloisonOS.ps1` depuis ce dossier. Le script refuse un dossier modifiable par un utilisateur, compare chaque fichier à `MANIFEST.sha256` (aucun fichier non prévu), copie sous `C:\Program Files\CloisonOS`, vérifie à nouveau, puis installe le service et le raccourci. Désinstallation : `tools\Uninstall-CloisonOS.ps1`.
+
+Tant qu'aucun certificat de signature de code n'est disponible, le `.msi` et les binaires ne sont pas signés Authenticode : Windows affiche « Éditeur inconnu ». Seule la signature CMS ci-dessus les couvre.
+
+### Construire et publier une version
+
+1. **Construction locale** (WSL/Ubuntu, avec en plus `wixl msitools` et rustup) :
+   ```sh
+   sh scripts/build-wsl.sh && sh scripts/build-relay.sh && python3 -I scripts/package.py 0.0.1
+   ```
+   Résultat dans `build/release/`.
+2. **Étiquette signée** `v<version>` sur `main` : le workflow `Version` (`.github/workflows/release.yml`) construit, ajoute l'attestation de provenance GitHub, refait une construction indépendante dans un autre chemin et la compare (fichiers livrés et `.zip` identiques), puis crée une **version brouillon, non signée**. Un lancement manuel du workflow construit et compare, sans version.
+3. **Signature hors ligne** par le porteur : `sh scripts/sign-release.sh v<version> <certificat> <clé>`. Le script :
+   - vérifie l'attestation de chaque paquet et `SHA256SUMS` ;
+   - compare le manifeste à la construction locale ;
+   - signe `SHA256SUMS`, vérifie la signature et l'empreinte du certificat épinglée ci-dessus ;
+   - ajoute `SHA256SUMS.p7s` au brouillon.
+
+   La clé ne passe jamais par la CI.
+4. **Publication** après relecture : `gh release edit v<version> --draft=false`.
+
+**Construction reproductible** :
+- préfixes de compilation fixes ;
+- chemins retirés (`-ffile-prefix-map`, `--remap-path-prefix`) ;
+- date issue de `SOURCE_DATE_EPOCH` (dernier commit) ;
+- `.zip` à ordre, dates et droits fixes.
+
+Deux constructions dans deux chemins différents donnent les mêmes binaires et le même `.zip`. Le `.msi` n'est pas identique octet par octet (code de paquet et dates propres à `wixl`), mais son contenu l'est.
+
+**Durcissement de la compilation** (correctif `0002-windows-safe-paths`) :
+- Sous Windows, un chemin compilé comme `/cloisonos/...` désigne la racine du lecteur, où tout utilisateur peut créer un dossier. Le service SYSTEM y aurait lu une configuration déposée.
+- `strongswan.conf` et le dossier de `swanctl` sont donc cherchés à côté de l'exécutable, sous Program Files.
+- OpenSSL ne charge aucun `openssl.cnf`, et il est compilé sans chargement dynamique de code (`no-dso`, `no-module`, `no-engine`).
+- `kernel-wfp`, inutilisé avec Wintun, n'est plus compilé.
 
 ## Licence
 

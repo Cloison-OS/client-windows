@@ -1,0 +1,173 @@
+---
+# Construction d'une version du client Windows (client-windows#6, ADR-0033).
+# Étiquette v* : construction, attestation de provenance, seconde construction indépendante
+# comparée à la première, puis version BROUILLON non signée. La signature (SHA256SUMS.p7s)
+# est faite hors ligne par le porteur (scripts/sign-release.sh) : la clé ne passe jamais
+# par la CI. PR touchant la chaîne de construction, ou lancement manuel : construction et
+# comparaison seules, sans version.
+name: Version
+
+on:
+  push:
+    tags: ['v*']
+  # Toute modification de la chaîne de construction est construite et comparée, sans version.
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/**'
+      - 'patches/**'
+      - 'config/**'
+      - 'gui/*.ps1'
+      - 'gui/*.psm1'
+      - 'gui/*.xaml'
+      - 'tools/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEPS: >-
+    gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev autoconf automake
+    libtool pkg-config gperf bison flex make perl unzip wixl msitools
+
+jobs:
+  build:
+    name: Construction
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        env:
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then v=${REF#refs/tags/v}; else v=0.0.0-dev; fi
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "version invalide : $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Outils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $DEPS >/dev/null
+
+      - name: strongSwan et OpenSSL
+        run: sh scripts/build-wsl.sh
+
+      - name: Relais cloison-ikev2-tcpd
+        run: sh scripts/build-relay.sh
+
+      - name: Paquets .msi et .zip
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 -I scripts/package.py "$VERSION"
+
+      - name: Attestation de provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            build/release/*.zip
+            build/release/*.msi
+            build/release/*-sources.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: build/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  reproduce:
+    name: Seconde construction (reproductibilité)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    needs: build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Autre chemin de compilation que la première construction.
+          path: autre/client-windows
+
+      - name: Outils
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends $DEPS >/dev/null
+
+      - name: Construction et paquets
+        working-directory: autre/client-windows
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sh scripts/build-wsl.sh
+          sh scripts/build-relay.sh
+          python3 -I scripts/package.py "$VERSION"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: premiere
+
+      # Les fichiers livrés (manifeste) doivent être identiques. Le .zip est aussi comparé ;
+      # le .msi ne l'est pas octet par octet (code de paquet et dates propres à wixl).
+      - name: Comparaison
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          m=CloisonOS-$VERSION-MANIFEST.sha256
+          diff -u premiere/$m autre/client-windows/build/release/$m
+          cmp premiere/CloisonOS-$VERSION.zip autre/client-windows/build/release/CloisonOS-$VERSION.zip
+          echo "Constructions identiques ($(wc -l < premiere/$m) fichiers livrés, .zip identique)"
+
+  release:
+    name: Version brouillon (non signée)
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [build, reproduce]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<EOT
+          Version $VERSION du client nomade Windows de CloisonOS (ADR-0033).
+
+          - **CloisonOS-$VERSION.msi** : installation recommandée.
+          - **CloisonOS-$VERSION.zip** : même contenu, pour l'inspection et les administrateurs.
+          - **CloisonOS-$VERSION-sources.tar.gz** : sources correspondantes (GPLv2 de strongSwan).
+
+          **Vérifier la signature avant toute installation** : SHA256SUMS et SHA256SUMS.p7s,
+          procédure et empreinte du certificat dans le README du dépôt.
+          EOT
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+            --title "CloisonOS client Windows $VERSION" --notes-file notes.md \
+            release/CloisonOS-$VERSION.msi release/CloisonOS-$VERSION.zip \
+            release/CloisonOS-$VERSION-sources.tar.gz release/CloisonOS-$VERSION-MANIFEST.sha256 \
+            release/SHA256SUMS
