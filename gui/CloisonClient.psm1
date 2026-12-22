@@ -1,0 +1,271 @@
+﻿# SPDX-License-Identifier: BSD-2-Clause
+#
+# Logique de l'interface de phase zéro du client nomade Windows (ADR-0033, client-windows#4) :
+# chemins, profils, génération de swanctl.conf, état du tunnel, lancement de processus.
+# Sans fenêtre : ce module est testé seul (tests/Test-Client.ps1).
+
+Set-StrictMode -Version 3.0
+
+# Ports locaux du cœur strongSwan (config/strongswan.conf) et du relais TCP en mode client.
+# Ni 500 ni 4500 : pas de conflit avec le service IKEEXT de Windows. Comme aucun des deux
+# ports n'est 500, charon ajoute le marqueur non-ESP et chaque datagramme correspond à une
+# trame RFC 9329 du relais.
+$script:CharonPort = 14600
+$script:CharonNatPort = 14601
+$script:RelayPort = 14500
+$script:DefaultTcpPort = 443
+
+# Suites de l'ADR-0009, les plus fortes seulement : le client et la passerelle sont à nous.
+$script:IkeProposals = 'aes256gcm16-prfsha512-ecp384, aes256gcm16-prfsha384-ecp384'
+$script:EspProposals = 'aes256gcm16-ecp384'
+
+$script:ProfileKeys = @('name', 'gateway', 'gateway_id', 'transport', 'tcp_port', 'ca', 'remote_ts')
+
+function Get-CloisonPaths {
+	<# Chemins de l'application, déduits de l'emplacement du module (jamais du PATH). #>
+	param([string]$Root = (Split-Path -Parent $PSScriptRoot))
+	$data = Join-Path $env:ProgramData 'CloisonOS'
+	[pscustomobject]@{
+		Root     = $Root
+		Swanctl  = Join-Path $Root 'bin\swanctl.exe'
+		Relay    = Join-Path $Root 'bin\cloison-ikev2-tcpd.exe'
+		Conf     = Join-Path $Root 'etc\strongswan.conf'
+		Data     = $data
+		Profiles = Join-Path $data 'profiles'
+	}
+}
+
+function Test-CloisonProfileName {
+	param([string]$Name)
+	return [bool]($Name -cmatch '^[a-z0-9][a-z0-9-]{0,30}$')
+}
+
+function Test-HostName {
+	<# Nom DNS (RFC 1123) ou adresse IP littérale. #>
+	param([string]$Value)
+	if ([string]::IsNullOrEmpty($Value) -or $Value.Length -gt 253) { return $false }
+	$ip = $null
+	if ([System.Net.IPAddress]::TryParse($Value, [ref]$ip)) { return $true }
+	return [bool]($Value -cmatch '^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$')
+}
+
+function Test-Cidr {
+	param([string]$Value)
+	if ($Value -notmatch '^([^/]+)/(\d{1,3})$') { return $false }
+	$ip = $null
+	if (-not [System.Net.IPAddress]::TryParse($Matches[1], [ref]$ip)) { return $false }
+	$max = if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) { 128 } else { 32 }
+	return ([int]$Matches[2] -le $max)
+}
+
+function Read-CloisonProfile {
+	<#
+	Lit et valide profile.json (profil sans secret). Toute clé inconnue, tout champ invalide,
+	toute combinaison incohérente est refusée : rien n'est deviné ni corrigé.
+	#>
+	param([Parameter(Mandatory)][string]$Directory)
+	$file = Join-Path $Directory 'profile.json'
+	if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "profil absent : $file" }
+	$text = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+	try { $json = $text | ConvertFrom-Json } catch { throw "profile.json illisible : $($_.Exception.Message)" }
+	if ($null -eq $json -or $json.GetType().FullName -ne 'System.Management.Automation.PSCustomObject') { throw 'profile.json : objet JSON attendu' }
+
+	$keys = @($json.PSObject.Properties.Name)
+	foreach ($k in $keys) {
+		if ($script:ProfileKeys -cnotcontains $k) { throw "profile.json : clé inconnue « $k »" }
+	}
+	foreach ($k in 'name', 'gateway', 'transport', 'ca') {
+		if ($keys -cnotcontains $k -or $json.$k -isnot [string]) { throw "profile.json : « $k » manquant ou non textuel" }
+	}
+
+	if (-not (Test-CloisonProfileName $json.name)) {
+		throw 'profile.json : « name » invalide (minuscules, chiffres et tirets, 31 caractères au plus)'
+	}
+	if (-not (Test-HostName $json.gateway)) { throw 'profile.json : « gateway » invalide (nom DNS ou adresse IP)' }
+	$gatewayId = $json.gateway
+	if ($keys -ccontains 'gateway_id') {
+		if ($json.gateway_id -isnot [string] -or -not (Test-HostName $json.gateway_id)) {
+			throw 'profile.json : « gateway_id » invalide (nom DNS ou adresse IP)'
+		}
+		$gatewayId = $json.gateway_id
+	}
+
+	# Transport explicite, sans repli (ADR-0019).
+	if ($json.transport -cnotin 'udp', 'tcp') { throw 'profile.json : « transport » doit valoir "udp" ou "tcp"' }
+	$tcpPort = $null
+	if ($keys -ccontains 'tcp_port') {
+		if ($json.transport -ne 'tcp') { throw 'profile.json : « tcp_port » ne vaut que pour le transport "tcp"' }
+		if ($json.tcp_port -isnot [int] -or $json.tcp_port -lt 1 -or $json.tcp_port -gt 65535) {
+			throw 'profile.json : « tcp_port » doit être un entier de 1 à 65535'
+		}
+		$tcpPort = [int]$json.tcp_port
+	} elseif ($json.transport -eq 'tcp') {
+		$tcpPort = $script:DefaultTcpPort
+	}
+
+	if ($json.ca -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(crt|pem|der)$') {
+		throw 'profile.json : « ca » doit être un nom de fichier de certificat (.crt, .pem ou .der), sans chemin'
+	}
+
+	$remoteTs = @('0.0.0.0/0', '::/0')
+	if ($keys -ccontains 'remote_ts') {
+		$remoteTs = @($json.remote_ts)
+		if ($remoteTs.Count -lt 1 -or $remoteTs.Count -gt 64) { throw 'profile.json : « remote_ts » doit lister de 1 à 64 réseaux' }
+		foreach ($n in $remoteTs) {
+			if ($n -isnot [string] -or -not (Test-Cidr $n)) { throw "profile.json : réseau invalide dans « remote_ts » : $n" }
+		}
+	}
+
+	[pscustomobject]@{
+		Name      = $json.name
+		Gateway   = $json.gateway
+		GatewayId = $gatewayId
+		Transport = $json.transport
+		TcpPort   = $tcpPort
+		Ca        = $json.ca
+		RemoteTs  = $remoteTs
+		Directory = $Directory
+	}
+}
+
+function ConvertTo-SwanctlConf {
+	<#
+	Génère la connexion swanctl d'un profil validé. Aucune option n'est reprise telle quelle du
+	profil : seules des valeurs validées remplissent un modèle fixe.
+	#>
+	param(
+		[Parameter(Mandatory)]$Prof,
+		[Parameter(Mandatory)][string]$Certificate
+	)
+	if ($Certificate -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(crt|pem|der)$') { throw 'nom de certificat invalide' }
+	$n = $Prof.Name
+	if ($Prof.Transport -eq 'tcp') {
+		# IKE et ESP vers le relais local, qui les transporte en TCP (RFC 9329) jusqu'à la passerelle.
+		$addr = @(
+			"`t`tremote_addrs = 127.0.0.1"
+			"`t`tremote_port = $script:RelayPort"
+			"`t`tlocal_port = $script:CharonNatPort"
+		)
+	} else {
+		$addr = @("`t`tremote_addrs = $($Prof.Gateway)")
+	}
+	$lines = @(
+		"# Généré par Import-CloisonProfile.ps1 depuis profile.json : ne pas modifier à la main."
+		"# Profil « $n », transport $($Prof.Transport.ToUpperInvariant())$(if ($Prof.TcpPort) { ", port TCP $($Prof.TcpPort)" })."
+		'connections {'
+		"`t$n {"
+		"`t`tversion = 2"
+	) + $addr + @(
+		"`t`t# ESP toujours encapsulé dans UDP : l'ESP brut n'est pas pris en charge (kernel-libipsec)."
+		"`t`tencap = yes"
+		"`t`tproposals = $script:IkeProposals"
+		"`t`tvips = 0.0.0.0, ::"
+		"`t`tsend_certreq = yes"
+		"`t`tsend_cert = always"
+		"`t`tfragmentation = yes"
+		"`t`tdpd_delay = 30s"
+		"`t`tlocal {"
+		"`t`t`tauth = pubkey"
+		"`t`t`tcerts = $Certificate"
+		"`t`t}"
+		"`t`tremote {"
+		"`t`t`t# RFC 7427, empreinte SHA-2 seulement (ADR-0009)."
+		"`t`t`tauth = pubkey-sha256-sha384-sha512"
+		"`t`t`tid = $($Prof.GatewayId)"
+		"`t`t`tcacerts = $($Prof.Ca)"
+		"`t`t}"
+		"`t`tchildren {"
+		"`t`t`t$n {"
+		"`t`t`t`tremote_ts = $($Prof.RemoteTs -join ', ')"
+		"`t`t`t`tesp_proposals = $script:EspProposals"
+		"`t`t`t`tdpd_action = clear"
+		"`t`t`t}"
+		"`t`t}"
+		"`t}"
+		'}'
+	)
+	return ($lines -join "`r`n") + "`r`n"
+}
+
+function Get-TunnelState {
+	<#
+	Déduit l'état du tunnel de la sortie de « swanctl --list-sas --ike <nom> --raw ».
+	Renvoie Connected, Connecting ou Disconnected.
+	#>
+	param([string]$Raw, [Parameter(Mandatory)][string]$Name)
+	if ([string]::IsNullOrWhiteSpace($Raw)) { return 'Disconnected' }
+	$n = [regex]::Escape($Name)
+	if ($Raw -notmatch "(?s)\b$n \{.*?\bstate=(\w+)") { return 'Disconnected' }
+	$ike = $Matches[1]
+	if ($ike -eq 'ESTABLISHED') {
+		if ($Raw -match "(?s)child-sas \{.*?\bstate=INSTALLED") { return 'Connected' }
+		return 'Connecting'
+	}
+	if ($ike -in 'CREATED', 'CONNECTING', 'PASSIVE', 'REKEYING', 'REKEYED') { return 'Connecting' }
+	return 'Disconnected'
+}
+
+function Test-AdminOnlyWrite {
+	<#
+	Vrai si seuls SYSTEM, Administrateurs et TrustedInstaller peuvent écrire dans le chemin.
+	L'interface refuse de lancer un programme, ou de charger un profil, depuis un dossier
+	modifiable par un utilisateur.
+	#>
+	param([Parameter(Mandatory)][string]$Path)
+	$allowed = @(
+		'S-1-5-18',      # SYSTEM
+		'S-1-5-32-544',  # Administrateurs
+		'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'  # TrustedInstaller
+	)
+	# Droits qui permettent de modifier : écriture, ajout, attributs, suppression, ACL,
+	# propriétaire, et les droits génériques GENERIC_ALL et GENERIC_WRITE.
+	$write = [int64]0x500D0156
+	$acl = Get-Acl -LiteralPath $Path
+	$owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+	if ($allowed -notcontains $owner) { return $false }
+	foreach ($ace in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+		if ($ace.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+		$rights = [int64][int]$ace.FileSystemRights -band [int64]0xFFFFFFFF
+		if (($rights -band $write) -eq 0) { continue }
+		# CREATOR OWNER ne s'applique qu'aux objets créés ensuite, par qui peut déjà créer.
+		if ($ace.IdentityReference.Value -eq 'S-1-3-0') { continue }
+		if ($allowed -notcontains $ace.IdentityReference.Value) { return $false }
+	}
+	return $true
+}
+
+function Test-Elevated {
+	$id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+	return (New-Object System.Security.Principal.WindowsPrincipal($id)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Start-CloisonProcess {
+	<#
+	Lance un programme de l'application sans fenêtre, sorties redirigées. Les arguments sont
+	des jetons déjà validés (aucun espace ni guillemet) : la ligne de commande ne peut pas être
+	détournée.
+	#>
+	param(
+		[Parameter(Mandatory)][string]$FilePath,
+		[Parameter(Mandatory)][string[]]$Arguments,
+		[string]$Conf
+	)
+	foreach ($a in $Arguments) {
+		if ($a -notmatch '^[A-Za-z0-9._:/\\\[\]-]+$') { throw "argument refusé : $a" }
+	}
+	$psi = New-Object System.Diagnostics.ProcessStartInfo
+	$psi.FileName = $FilePath
+	# Jetons sans espace ni guillemet : aucun échappement nécessaire.
+	$psi.Arguments = $Arguments -join ' '
+	$psi.UseShellExecute = $false
+	$psi.CreateNoWindow = $true
+	$psi.RedirectStandardOutput = $true
+	$psi.RedirectStandardError = $true
+	$psi.WorkingDirectory = Split-Path -Parent $FilePath
+	if ($Conf) { $psi.EnvironmentVariables['STRONGSWAN_CONF'] = $Conf }
+	return [System.Diagnostics.Process]::Start($psi)
+}
+
+Export-ModuleMember -Function Get-CloisonPaths, Test-CloisonProfileName, Test-HostName, Test-Cidr, `
+	Read-CloisonProfile, ConvertTo-SwanctlConf, Get-TunnelState, Test-AdminOnlyWrite, Test-Elevated, `
+	Start-CloisonProcess -Variable CharonPort, CharonNatPort, RelayPort, DefaultTcpPort

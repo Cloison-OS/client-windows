@@ -1,0 +1,52 @@
+<!-- SPDX-License-Identifier: BSD-2-Clause -->
+<!-- Fenêtre principale de l'interface de phase zéro (ADR-0033, client-windows#4). -->
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CloisonOS : accès nomade"
+        Width="560" Height="460" MinWidth="460" MinHeight="360"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Profil" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <ComboBox x:Name="ProfileList" Grid.Column="1" DisplayMemberPath="Name"
+                      AutomationProperties.Name="Profil de connexion"/>
+        </Grid>
+
+        <TextBlock x:Name="ProfileDetail" Grid.Row="1" Margin="0,8,0,0" Foreground="#555"
+                   TextWrapping="Wrap"/>
+
+        <Grid Grid.Row="2" Margin="0,12,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Ellipse x:Name="StateLight" Width="14" Height="14" Fill="Gray" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StateText" Grid.Column="1" Margin="8,0,0,0" FontWeight="SemiBold"
+                       VerticalAlignment="Center" Text="Déconnecté"/>
+            <Button x:Name="ConnectButton" Grid.Column="2" Content="Connecter" MinWidth="110"
+                    Padding="10,4" Margin="0,0,8,0"/>
+            <Button x:Name="DisconnectButton" Grid.Column="3" Content="Déconnecter" MinWidth="110"
+                    Padding="10,4"/>
+        </Grid>
+
+        <GroupBox Grid.Row="3" Header="Journal">
+            <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                     TextWrapping="NoWrap" AutomationProperties.Name="Journal du service"/>
+        </GroupBox>
+    </Grid>
+</Window>

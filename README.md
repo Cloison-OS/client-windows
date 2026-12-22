@@ -2,7 +2,7 @@
 
 Client nomade Windows de CloisonOS ([ADR-0033](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0033-windows-nomad-client.md)) : accès IKEv2 à une passerelle CloisonOS, en **UDP** ou en **TCP** (RFC 9329), au choix explicite, sans repli de l'un à l'autre.
 
-- **Phase** : conception, pas encore de code.
+- **Phase** : prototype (cœur strongSwan compilé, couche Wintun, interface de phase zéro), pas encore éprouvé sur Windows.
 - **Pourquoi un client propre** : aucun client du marché ne réunit les trois exigences du client nomade ([ADR-0019](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0019-remote-access-vpn.md)) :
   - signature RFC 7427 en SHA-2 ;
   - IKEv2 sur TCP (RFC 9329) ;
@@ -53,6 +53,49 @@ sh scripts/build-wsl.sh
 - `kernel-wfp` et `kernel-libipsec` sont tous deux compilés. Pour la voie Wintun, il faut ne charger que `kernel-libipsec` (liste `charon.load`) et imposer l'encapsulation UDP (`encap = yes`), car l'ESP brut n'est pas pris en charge ;
 - pas d'accès aux clés du magasin Windows : le certificat de test est un fichier, sur le banc seulement ;
 - VICI écoute sur `127.0.0.1:4502` sans authentification, ce qui n'est tolérable que sur une VM isolée.
+
+## Interface de phase zéro (client-windows#4)
+
+Interface de démarrage, **pour aller vite** (ADR-0033) : **PowerShell 5.1 avec WPF et XAML**, intégrés à Windows 10 et 11. Elle sera remplacée par l'interface v1 compilée (client-windows#5).
+
+| Fichier | Rôle |
+|---|---|
+| `gui/Cloison-Client.ps1` | fenêtre et icône de la barre des tâches : choix du profil, connexion, déconnexion, état, journal du service |
+| `gui/MainWindow.xaml` | description de la fenêtre |
+| `gui/CloisonClient.psm1` | logique testable : validation des profils, génération de `swanctl.conf`, état du tunnel, contrôle des droits |
+| `tools/Import-CloisonProfile.ps1` | import d'un profil, en administrateur |
+| `config/strongswan.conf` | configuration du service : ports locaux 14600 et 14601, modules nécessaires seulement |
+| `profiles/exemple/profile.json` | exemple de profil, sans secret |
+
+**Fonctionnement** :
+- l'interface tourne **sans privilège** et refuse de démarrer en administrateur ;
+- elle pilote le service par `swanctl.exe` : `--load-all --clear --file <profil>`, `--initiate`, `--terminate`, `--list-sas`, et `--log` pour le journal ;
+- profil en **TCP** : elle lance le relais `cloison-ikev2-tcpd` en mode client (`127.0.0.1:14500` vers la passerelle, port 443 par défaut) ; charon lui envoie l'IKE et l'ESP. Profil en **UDP** : charon parle directement à la passerelle. Le transport est fixé par le profil, sans repli ;
+- l'interface ne lance un programme, et ne charge un profil, que depuis un dossier modifiable par SYSTEM et les administrateurs seulement ;
+- fermer la fenêtre la range dans la barre des tâches ; « Quitter » ferme le tunnel. En TCP, le relais s'arrête avec l'interface.
+
+**Profil** (`profile.json`, sans secret) : `name`, `gateway`, `transport` (`udp` ou `tcp`), `ca` (fichier de l'autorité de la passerelle), et en option `gateway_id`, `tcp_port`, `remote_ts` (tunnel partagé ; tunnel complet par défaut). Toute clé inconnue ou valeur invalide est refusée. `swanctl.conf` est **généré depuis un modèle fixe** :
+- suites IKE `aes256gcm16-prfsha512-ecp384` et `aes256gcm16-prfsha384-ecp384`, ESP `aes256gcm16-ecp384` (ADR-0009) ;
+- signature RFC 7427 en SHA-2 exigée de la passerelle ;
+- ESP toujours encapsulé dans UDP.
+
+**Import** (en administrateur) :
+
+```powershell
+powershell.exe -NoProfile -File tools\Import-CloisonProfile.ps1 -Source <dossier du profil> `
+    -Certificate <poste.crt> -Key <poste.key> -User <DOMAINE\compte>
+```
+
+Le profil est copié sous `%ProgramData%\CloisonOS\profiles\<nom>\`, héritage des droits coupé. Seuls SYSTEM et les administrateurs peuvent y écrire. La clé n'est lisible que par eux et par le compte `-User`.
+
+**Tests** (sans service ni élévation) : `powershell.exe -NoProfile -STA -File gui\tests\Test-Client.ps1`. 45 contrôles passent sur Windows PowerShell 5.1, dont le chargement de la fenêtre.
+
+**Limites connues de la phase zéro** :
+- **clé du poste en fichier**, lisible par le compte de l'utilisateur, car `swanctl` la lit et la transmet au service. Banc seulement, en attendant le module CNG (lot 2) ;
+- VICI en TCP local sans authentification (tube nommé avec liste d'accès en v1) ;
+- ne fonctionne pas en Constrained Language Mode (postes sous WDAC) ;
+- **pas encore essayée face au service** : l'essai est à faire sur la VM Windows de test ;
+- installation et service (variable `STRONGSWAN_CONF`, dossier des journaux) : à la charge de l'installation (client-windows#6).
 
 ## Licence
 

@@ -1,0 +1,8 @@
+{
+  "name": "banc-tcp",
+  "gateway": "ike0.banc.cloisonos",
+  "transport": "tcp",
+  "tcp_port": 443,
+  "ca": "autorite-banc.crt",
+  "remote_ts": ["192.168.99.0/24"]
+}
