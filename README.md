@@ -122,7 +122,8 @@ Dans PowerShell, sans élévation, dans le dossier des fichiers téléchargés (
 ```powershell
 $attendu = '4ac7fc9e53d63ca974d947beb8974cf8f2c9c095b47dbda92881389b35cb75b6'
 Add-Type -AssemblyName System.Security
-$cms = New-Object System.Security.Cryptography.Pkcs.SignedCms ((New-Object System.Security.Cryptography.Pkcs.ContentInfo (,[IO.File]::ReadAllBytes("$PWD\SHA256SUMS")))), $true)
+$contenu = New-Object System.Security.Cryptography.Pkcs.ContentInfo -ArgumentList (,[IO.File]::ReadAllBytes("$PWD\SHA256SUMS"))
+$cms = New-Object System.Security.Cryptography.Pkcs.SignedCms -ArgumentList $contenu, $true
 $cms.Decode([IO.File]::ReadAllBytes("$PWD\SHA256SUMS.p7s"))
 $cms.CheckSignature($true)   # erreur si SHA256SUMS a été modifié
 $fp = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($cms.SignerInfos[0].Certificate.RawData) | ForEach-Object { $_.ToString('x2') })
