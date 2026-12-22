@@ -107,6 +107,32 @@ try {
 	Check 'System32 : écriture réservée aux administrateurs' { Test-AdminOnlyWrite "$env:SystemRoot\System32" }
 	Check 'dossier temporaire de l''utilisateur : refusé' { -not (Test-AdminOnlyWrite $tmp) }
 
+	# --- Manifeste de l'archive .zip ---
+	$m = Join-Path $tmp 'manifeste'
+	[void](New-Item -ItemType Directory -Path (Join-Path $m 'bin'))
+	[System.IO.File]::WriteAllText((Join-Path $m 'bin\a.exe'), 'binaire')
+	[System.IO.File]::WriteAllText((Join-Path $m 'NOTICE.txt'), 'avis')
+	function Write-Manifest {
+		$lines = foreach ($rel in 'NOTICE.txt', 'bin/a.exe') {
+			'{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $m $rel) -Algorithm SHA256).Hash.ToLowerInvariant(), $rel
+		}
+		[System.IO.File]::WriteAllText((Join-Path $m 'MANIFEST.sha256'), (($lines -join "`n") + "`n"))
+	}
+	Write-Manifest
+	Check 'manifeste : conforme' { (Test-CloisonManifest -Directory $m).Count -eq 0 }
+	[System.IO.File]::WriteAllText((Join-Path $m 'bin\version.dll'), 'déposée')
+	Check 'manifeste : fichier non prévu détecté' { (Test-CloisonManifest -Directory $m) -contains 'fichier non prévu : bin/version.dll' }
+	Check 'manifeste : fichier autorisé' { (Test-CloisonManifest -Directory $m -Allow @('bin/version.dll')).Count -eq 0 }
+	Remove-Item -LiteralPath (Join-Path $m 'bin\version.dll')
+	[System.IO.File]::WriteAllText((Join-Path $m 'bin\a.exe'), 'modifié')
+	Check 'manifeste : modification détectée' { (Test-CloisonManifest -Directory $m) -contains 'empreinte différente : bin/a.exe' }
+	Remove-Item -LiteralPath (Join-Path $m 'bin\a.exe')
+	Check 'manifeste : fichier absent détecté' { (Test-CloisonManifest -Directory $m) -contains 'fichier absent : bin/a.exe' }
+	[System.IO.File]::WriteAllText((Join-Path $m 'MANIFEST.sha256'), ('0' * 64) + "  ../hors.txt`n")
+	Check 'manifeste : chemin remontant refusé' { @(Test-CloisonManifest -Directory $m | Where-Object { $_ -like 'ligne invalide*' }).Count -eq 1 }
+	Remove-Item -LiteralPath (Join-Path $m 'MANIFEST.sha256')
+	Check 'manifeste : absent' { (Test-CloisonManifest -Directory $m) -contains 'MANIFEST.sha256 absent' }
+
 	# --- Fenêtre ---
 	Check 'fenêtre XAML chargée' {
 		$out = & powershell.exe -NoProfile -STA -File (Join-Path $gui 'Cloison-Client.ps1') -SelfTest 2>&1

@@ -234,6 +234,65 @@ function Test-AdminOnlyWrite {
 	return $true
 }
 
+function Set-CloisonAcl {
+	<#
+	Droits stricts : héritage coupé, propriétaire Administrateurs, contrôle total à SYSTEM et
+	aux Administrateurs, lecture seule aux lecteurs indiqués (SID).
+	#>
+	param(
+		[Parameter(Mandatory)][string]$Path,
+		[switch]$Container,
+		[System.Security.Principal.SecurityIdentifier[]]$Readers = @()
+	)
+	$system = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+	$admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+	$acl = if ($Container) { New-Object System.Security.AccessControl.DirectorySecurity } else { New-Object System.Security.AccessControl.FileSecurity }
+	$acl.SetAccessRuleProtection($true, $false)
+	$acl.SetOwner($admins)
+	$inherit = if ($Container) { [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' } else { [System.Security.AccessControl.InheritanceFlags]::None }
+	$none = [System.Security.AccessControl.PropagationFlags]::None
+	foreach ($sid in $system, $admins) {
+		$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', $inherit, $none, 'Allow')))
+	}
+	foreach ($sid in $Readers) {
+		$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'ReadAndExecute', $inherit, $none, 'Allow')))
+	}
+	Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function Test-CloisonManifest {
+	<#
+	Compare un dossier à son MANIFEST.sha256 : chaque fichier listé doit exister avec la même
+	empreinte, et aucun fichier non listé ne doit être présent (DLL déposée, par exemple).
+	Renvoie la liste des écarts (vide si conforme).
+	#>
+	param(
+		[Parameter(Mandatory)][string]$Directory,
+		[string[]]$Allow = @()
+	)
+	$problems = New-Object System.Collections.ArrayList
+	$manifest = Join-Path $Directory 'MANIFEST.sha256'
+	if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { return @('MANIFEST.sha256 absent') }
+	$expected = @{}
+	foreach ($line in [System.IO.File]::ReadAllLines($manifest)) {
+		if ($line -notmatch '^([0-9a-f]{64})  ([A-Za-z0-9._/-]+)$' -or $Matches[2] -match '(^|/)\.\.(/|$)') {
+			[void]$problems.Add("ligne invalide : $line"); continue
+		}
+		$expected[$Matches[2]] = $Matches[1]
+	}
+	$root = (Resolve-Path -LiteralPath $Directory).ProviderPath.TrimEnd('\')
+	foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File -Force) {
+		$rel = $f.FullName.Substring($root.Length + 1).Replace('\', '/')
+		if ($rel -eq 'MANIFEST.sha256' -or $Allow -contains $rel) { continue }
+		if (-not $expected.ContainsKey($rel)) { [void]$problems.Add("fichier non prévu : $rel"); continue }
+		$h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+		if ($h -ne $expected[$rel]) { [void]$problems.Add("empreinte différente : $rel") }
+		$expected.Remove($rel)
+	}
+	foreach ($k in $expected.Keys) { [void]$problems.Add("fichier absent : $k") }
+	return , $problems.ToArray()
+}
+
 function Test-Elevated {
 	$id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 	return (New-Object System.Security.Principal.WindowsPrincipal($id)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -268,4 +327,5 @@ function Start-CloisonProcess {
 
 Export-ModuleMember -Function Get-CloisonPaths, Test-CloisonProfileName, Test-HostName, Test-Cidr, `
 	Read-CloisonProfile, ConvertTo-SwanctlConf, Get-TunnelState, Test-AdminOnlyWrite, Test-Elevated, `
+	Set-CloisonAcl, Test-CloisonManifest, `
 	Start-CloisonProcess -Variable CharonPort, CharonNatPort, RelayPort, DefaultTcpPort

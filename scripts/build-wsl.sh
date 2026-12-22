@@ -1,11 +1,15 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Compilation croisée du prototype (lot 1, client-windows#1) depuis WSL/Ubuntu avec
-# MinGW-w64 : OpenSSL puis strongSwan pour Windows 64 bits. Sources épinglées et
-# vérifiées (SHA-256). Résultat : build/dist/ (binaires et DLL à copier sur la VM Windows
-# de test). Prérequis (Ubuntu) : gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
-# mingw-w64-x86-64-dev autoconf automake libtool pkg-config gperf bison flex make perl.
+# Compilation croisée (client-windows#1, #6) depuis WSL/Ubuntu ou la CI, avec MinGW-w64 :
+# OpenSSL puis strongSwan pour Windows 64 bits. Sources épinglées et vérifiées (SHA-256).
+# Résultat : build/dist/ (binaires et DLL). Prérequis (Ubuntu) : gcc-mingw-w64-x86-64
+# binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev autoconf automake libtool pkg-config gperf
+# bison flex make perl.
+#
+# Construction reproductible : préfixes fixes (installation par DESTDIR), chemins de
+# compilation retirés (-ffile-prefix-map), pas d'horodatage dans les en-têtes PE,
+# SOURCE_DATE_EPOCH (date du dernier commit) pour OpenSSL.
 #
 # Usage : sh scripts/build-wsl.sh   (depuis la racine du dépôt)
 set -eu
@@ -30,10 +34,20 @@ PATCHES=$(pwd)/patches/strongswan
 ROOT=$(pwd)/build
 DL=$ROOT/dl
 SRC=$ROOT/src
-OSSL=$ROOT/openssl
+STAGE=$ROOT/stage
+# Préfixes compilés, identiques sur toute machine. Sous Windows, ces chemins ne sont jamais
+# utilisés : la configuration est cherchée à côté de l'exécutable (0002-windows-safe-paths).
+OSSL_PREFIX=/cloisonos/openssl
+SWAN_PREFIX=/cloisonos/strongswan
+OSSL=$STAGE$OSSL_PREFIX
 DIST=$ROOT/dist
 JOBS=$(nproc)
 mkdir -p "$DL" "$SRC"
+
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}
+export SOURCE_DATE_EPOCH TZ=UTC LC_ALL=C
+REPRO_CFLAGS="-ffile-prefix-map=$ROOT=/build -fdebug-prefix-map=$ROOT=/build"
+REPRO_LDFLAGS="-Wl,--no-insert-timestamp"
 
 fetch() { # url sha256
 	f=$DL/$(basename "$1")
@@ -54,31 +68,38 @@ fetch "$SWAN_URL" "$SWAN_SHA256"
 fetch "$WINTUN_URL" "$WINTUN_SHA256"
 rm -rf "$SRC/wintun" && unzip -q -o "$DL/wintun-$WINTUN_VER.zip" -d "$SRC"
 
-echo "== OpenSSL $OPENSSL_VER (MinGW-w64, DLL)"
-if [ ! -f "$OSSL/lib64/libcrypto.dll.a" ] && [ ! -f "$OSSL/lib/libcrypto.dll.a" ]; then
-	rm -rf "$SRC/openssl-$OPENSSL_VER"
+# Sans chargement dynamique de code (no-dso, no-module, no-engine) : aucun module ni moteur
+# ne peut être chargé depuis un fichier, quelle que soit la configuration.
+# OpenSSL compile avec des chemins relatifs et inscrit ses options de compilation dans la
+# bibliothèque : pas de -ffile-prefix-map ici, il y ferait figurer le chemin de compilation.
+echo "== OpenSSL $OPENSSL_VER (MinGW-w64, DLL, sans chargement dynamique)"
+if [ ! -f "$OSSL/lib/libcrypto.dll.a" ]; then
+	rm -rf "$SRC/openssl-$OPENSSL_VER" "$STAGE$OSSL_PREFIX"
 	tar -xzf "$DL/openssl-$OPENSSL_VER.tar.gz" -C "$SRC"
 	(cd "$SRC/openssl-$OPENSSL_VER" &&
-	 ./Configure mingw64 --cross-compile-prefix=$HOST- --prefix="$OSSL" --libdir=lib \
-		shared no-docs no-tests no-dtls no-ssl3 no-zlib no-idea no-legacy >/dev/null &&
-	 make -j"$JOBS" >/dev/null && make install_sw >/dev/null)
+	 ./Configure mingw64 --cross-compile-prefix=$HOST- --prefix="$OSSL_PREFIX" --libdir=lib \
+		shared no-docs no-tests no-dtls no-ssl3 no-zlib no-idea no-legacy \
+		no-dso no-module no-engine $REPRO_LDFLAGS >/dev/null &&
+	 make -j"$JOBS" >/dev/null && make install_sw DESTDIR="$STAGE" >/dev/null)
 fi
 
 echo "== strongSwan $SWAN_VER (IKEv2 seul, service Windows, ESP en espace utilisateur avec Wintun)"
-rm -rf "$SRC/strongswan-$SWAN_VER" "$DIST"
+rm -rf "$SRC/strongswan-$SWAN_VER" "$DIST" "$STAGE$SWAN_PREFIX"
 tar -xjf "$DL/strongswan-$SWAN_VER.tar.bz2" -C "$SRC"
-# Couche Wintun pour tun_device et correctifs Windows (client-windows#1, étape 1B)
+# Couche Wintun pour tun_device et correctifs Windows (client-windows#1, étape 1B) ;
+# chemins de configuration sûrs sous Windows (0002, client-windows#6)
 cp "$SRC/wintun/include/wintun.h" "$SRC/strongswan-$SWAN_VER/src/libstrongswan/networking/"
 (cd "$PATCHES" && find src -type f -name '*.c' -exec cp {} "$SRC/strongswan-$SWAN_VER/{}" \;)
 for p in "$PATCHES"/*.patch; do
 	patch -s -p1 -d "$SRC/strongswan-$SWAN_VER" < "$p"
 done
 (cd "$SRC/strongswan-$SWAN_VER" &&
- CFLAGS="-O2 -mno-ms-bitfields" CPPFLAGS="-I$OSSL/include" LDFLAGS="-L$OSSL/lib" LIBS="-liphlpapi" \
+ CFLAGS="-O2 -mno-ms-bitfields $REPRO_CFLAGS" CPPFLAGS="-I$OSSL/include" \
+ LDFLAGS="-L$OSSL/lib $REPRO_LDFLAGS" LIBS="-liphlpapi" \
  PKG_CONFIG_PATH="$OSSL/lib/pkgconfig" \
- ./configure --host=$HOST --prefix="$DIST" \
+ ./configure --host=$HOST --prefix="$SWAN_PREFIX" \
 	--disable-defaults --enable-ikev2 --enable-monolithic --enable-static --disable-shared \
-	--enable-svc --enable-socket-win --enable-kernel-iph --enable-kernel-wfp --enable-winhttp \
+	--enable-svc --enable-socket-win --enable-kernel-iph --enable-winhttp \
 	--enable-libipsec --enable-kernel-libipsec \
 	--enable-openssl --enable-drbg --enable-nonce \
 	--enable-x509 --enable-constraints --enable-revocation --enable-pubkey \
@@ -86,9 +107,16 @@ done
 	--enable-vici --enable-swanctl --enable-pki >"$ROOT/configure.log" 2>&1 ||
 	{ tail -30 "$ROOT/configure.log"; exit 1; }
  make -j"$JOBS" >"$ROOT/make.log" 2>&1 || { tail -40 "$ROOT/make.log"; exit 1; }
- make install >/dev/null)
-cp "$OSSL"/bin/libcrypto-*.dll "$DIST/bin/" 2>/dev/null || true
+ make install DESTDIR="$STAGE" >/dev/null)
+
+# Livrables : exécutables et DLL, à plat dans dist/bin.
+mkdir -p "$DIST/bin"
+cp "$STAGE$SWAN_PREFIX/bin/charon-svc.exe" "$STAGE$SWAN_PREFIX/sbin/swanctl.exe" \
+	"$STAGE$SWAN_PREFIX/bin/pki.exe" "$DIST/bin/"
+cp "$OSSL"/bin/libcrypto-*.dll "$DIST/bin/"
 cp "$SRC/wintun/bin/amd64/wintun.dll" "$DIST/bin/"
+$HOST-strip --strip-unneeded "$DIST"/bin/charon-svc.exe "$DIST"/bin/swanctl.exe \
+	"$DIST"/bin/pki.exe "$DIST"/bin/libcrypto-*.dll
 
 echo "== Résultat : $DIST"
 find "$DIST" -type f \( -name '*.exe' -o -name '*.dll' \) -exec ls -l {} \; | awk '{print $5, $9}' | sed "s|$DIST/||"

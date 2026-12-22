@@ -12,3 +12,5 @@
 *.key
 .env
 /build/
+__pycache__/
+build-container/
