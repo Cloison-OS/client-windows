@@ -6,7 +6,8 @@
 # 1. télécharge les fichiers de la version brouillon ;
 # 2. vérifie l'attestation de provenance GitHub de chaque paquet (gh 2.49 ou plus) ;
 # 3. vérifie SHA256SUMS contre les fichiers téléchargés ;
-# 4. compare le manifeste à une construction locale (build/release), si elle existe ;
+# 4. compare le manifeste à une construction indépendante, faite avant par le porteur dans le
+#    même système que la CI : sh scripts/build-container.sh <version> v<version> ;
 # 5. signe SHA256SUMS (CMS détaché, ECDSA P-384, SHA-384), vérifie la signature et
 #    l'empreinte du certificat, puis ajoute SHA256SUMS.p7s à la version, qui reste brouillon.
 # Publication ensuite, après relecture : gh release edit <étiquette> --draft=false
@@ -43,14 +44,12 @@ done
 echo "== Empreintes"
 sha256sum -c SHA256SUMS
 
-LOCAL=../release/CloisonOS-$VERSION-MANIFEST.sha256
-if [ -f "$LOCAL" ]; then
-	echo "== Comparaison avec la construction locale"
-	diff -u "$LOCAL" "CloisonOS-$VERSION-MANIFEST.sha256"
-	echo "   fichiers livrés identiques à la construction locale"
-else
-	echo "== Pas de construction locale à comparer ($LOCAL absent)"
-fi
+LOCAL=../../build-container/release/CloisonOS-$VERSION-MANIFEST.sha256
+[ -f "$LOCAL" ] || { echo "ÉCHEC : construction indépendante absente (sh scripts/build-container.sh $VERSION $TAG)"; exit 1; }
+echo "== Comparaison avec la construction indépendante"
+diff -u "$LOCAL" "CloisonOS-$VERSION-MANIFEST.sha256"
+cmp "../../build-container/release/CloisonOS-$VERSION.zip" "CloisonOS-$VERSION.zip"
+echo "   fichiers livrés et .zip identiques à la construction indépendante"
 
 echo "== Signature (phrase de passe de la clé demandée)"
 openssl cms -sign -binary -in SHA256SUMS -signer "$CRT" -inkey "$KEY" -md sha384 \

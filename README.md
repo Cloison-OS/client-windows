@@ -139,20 +139,21 @@ Tant qu'aucun certificat de signature de code n'est disponible, le `.msi` et les
 
 ### Construire et publier une version
 
-1. **Construction locale** (WSL/Ubuntu, avec en plus `wixl msitools` et rustup) :
+1. **Construction locale**, pour le développement (WSL/Ubuntu, avec en plus `wixl msitools` et rustup) :
    ```sh
    sh scripts/build-wsl.sh && sh scripts/build-relay.sh && python3 -I scripts/package.py 0.0.1
    ```
-   Résultat dans `build/release/`.
+   Résultat dans `build/release/`. Ses binaires diffèrent de ceux de la CI, car les versions de MinGW et de GCC ne sont pas les mêmes.
 2. **Étiquette signée** `v<version>` sur `main` : le workflow `Version` (`.github/workflows/release.yml`) construit, ajoute l'attestation de provenance GitHub, refait une construction indépendante dans un autre chemin et la compare (fichiers livrés et `.zip` identiques), puis crée une **version brouillon, non signée**. Un lancement manuel du workflow construit et compare, sans version.
-3. **Signature hors ligne** par le porteur : `sh scripts/sign-release.sh v<version> <certificat> <clé>`. Le script :
+3. **Construction indépendante** par le porteur, dans le même système que la CI (Ubuntu 24.04, image épinglée par empreinte, podman ou docker) : `sh scripts/build-container.sh <version> v<version>`.
+4. **Signature hors ligne** par le porteur : `sh scripts/sign-release.sh v<version> <certificat> <clé>`. Le script :
    - vérifie l'attestation de chaque paquet et `SHA256SUMS` ;
-   - compare le manifeste à la construction locale ;
+   - exige que les fichiers livrés et le `.zip` soient identiques à la construction indépendante ;
    - signe `SHA256SUMS`, vérifie la signature et l'empreinte du certificat épinglée ci-dessus ;
    - ajoute `SHA256SUMS.p7s` au brouillon.
 
    La clé ne passe jamais par la CI.
-4. **Publication** après relecture : `gh release edit v<version> --draft=false`.
+5. **Publication** après relecture : `gh release edit v<version> --draft=false`.
 
 **Construction reproductible** :
 - préfixes de compilation fixes ;

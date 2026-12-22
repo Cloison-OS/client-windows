@@ -15,7 +15,7 @@ IMAGE=docker.io/library/ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d
 # Mêmes paquets que .github/workflows/release.yml, plus ce que l'image du runner fournit.
 DEPS="gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev autoconf automake
 libtool pkg-config gperf bison flex make perl unzip wixl msitools git ca-certificates curl
-python3 bzip2 xz-utils rustup"
+python3 bzip2 xz-utils patch rustup"
 
 [ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage : sh scripts/build-container.sh <version> [commit]"; exit 2; }
 VERSION=$1

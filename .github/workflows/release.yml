@@ -33,7 +33,7 @@ concurrency:
 env:
   DEPS: >-
     gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev autoconf automake
-    libtool pkg-config gperf bison flex make perl unzip wixl msitools
+    libtool pkg-config gperf bison flex make perl patch unzip wixl msitools
 
 jobs:
   build:
@@ -47,9 +47,12 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      # Le commit lui-même, pas le commit de fusion temporaire d'une PR : sa date sert de
+      # SOURCE_DATE_EPOCH, et le porteur doit pouvoir le reconstruire à l'identique.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Version
         id: version
@@ -65,6 +68,11 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends $DEPS >/dev/null
+
+      - name: Versions des outils
+        run: |
+          dpkg-query -W gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 wixl
+          python3 --version
 
       - name: strongSwan et OpenSSL
         run: sh scripts/build-wsl.sh
@@ -102,6 +110,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           # Autre chemin de compilation que la première construction.
           path: autre/client-windows
 
