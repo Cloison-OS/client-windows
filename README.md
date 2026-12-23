@@ -82,9 +82,11 @@ Interface de démarrage, **pour aller vite** (ADR-0033) : **PowerShell 5.1 avec 
 **Import** (en administrateur) :
 
 ```powershell
-powershell.exe -NoProfile -File tools\Import-CloisonProfile.ps1 -Source <dossier du profil> `
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools\Import-CloisonProfile.ps1 -Source <dossier du profil> `
     -Certificate <poste.crt> -Key <poste.key> -User <DOMAINE\compte>
 ```
+
+`-ExecutionPolicy RemoteSigned` est nécessaire : la politique par défaut de Windows 11 (`Restricted`) bloque tout script, y compris sous Program Files.
 
 Le profil est copié sous `%ProgramData%\CloisonOS\profiles\<nom>\`, héritage des droits coupé. Seuls SYSTEM et les administrateurs peuvent y écrire. La clé n'est lisible que par eux et par le compte `-User`.
 
@@ -171,6 +173,13 @@ Deux constructions dans deux chemins différents donnent les mêmes binaires et 
 - `strongswan.conf` et le dossier de `swanctl` sont donc cherchés à côté de l'exécutable, sous Program Files.
 - OpenSSL ne charge aucun `openssl.cnf`, et il est compilé sans chargement dynamique de code (`no-dso`, `no-module`, `no-engine`).
 - `kernel-wfp`, inutilisé avec Wintun, n'est plus compilé.
+
+**Adresses virtuelles sous Windows** (correctif `0003-windows-virtual-ip`) :
+- strongSwan 6.2.0 pour Windows ne pose pas l'adresse attribuée par la passerelle : `add_ip()` de `kernel-iph` n'est pas implémenté.
+- De plus, les routes ne trouvent pas l'interface Wintun (`ipsec0`), cherchée par son GUID et non par son nom.
+- Le correctif pose et retire l'adresse virtuelle sur l'interface du tunnel, et cherche aussi les interfaces par leur nom.
+- Sans lui, le CHILD_SA d'un profil nomade échoue (« no acceptable traffic selectors »).
+- Les attributs DNS reçus (`INTERNAL_IP4_DNS`, domaine) ne sont pas encore appliqués.
 
 ## Licence
 
