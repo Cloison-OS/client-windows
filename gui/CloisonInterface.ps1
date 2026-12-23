@@ -132,6 +132,8 @@ $state = @{
 	Theme     = 'light'
 	HideTipShown = $false
 	Spinning  = $false
+	Generation = 0       # incrémentée à chaque connexion ou déconnexion demandée
+	StepArgs  = $null    # arguments de l'étape swanctl en cours
 }
 $maxLogLines = 800
 $settingsPath = Join-Path $env:APPDATA 'CloisonOS\interface.json'
@@ -372,6 +374,7 @@ function Start-NextStep {
 	$s = $state.Steps.Dequeue()
 	if ($s -is [scriptblock]) { & $s; Start-NextStep; return }
 	Add-Log "> swanctl $($s -join ' ')"
+	$state.StepArgs = $s
 	$state.Step = Invoke-Swanctl $s
 	Watch-Stream $state.Step 'out' '  '
 	Watch-Stream $state.Step 'err' '  '
@@ -381,6 +384,12 @@ function Update-Step {
 	if ($null -eq $state.Step -or -not $state.Step.HasExited) { return }
 	$code = $state.Step.ExitCode
 	$state.Step = $null
+	if ($code -ne 0 -and $state.StepArgs -and $state.StepArgs[0] -eq '--terminate') {
+		# Tunnel déjà fermé (ou jamais établi, après « Annuler ») : rien à fermer, pas une erreur.
+		Add-Log 'Aucun tunnel à fermer.'
+		Start-NextStep
+		return
+	}
 	if ($code -ne 0) {
 		Add-Log "Échec de l'étape (code $code)."
 		$state.Steps.Clear()
@@ -430,6 +439,7 @@ function Connect-Profile {
 	)
 	if ($p.Transport -eq 'tcp') { $steps += , ({ Start-Relay $ui.ProfileList.SelectedItem }) }
 	$steps += , @('--initiate', '--child', $p.Name, '--timeout', '30')
+	$state.Generation++
 	Reset-Progress
 	$state.Progress['gateway'].Status = 'running'
 	$state.Progress['gateway'].Detail = if ($p.Transport -eq 'tcp') { "TCP, $($p.Gateway):$($p.TcpPort)" } else { "UDP, $($p.Gateway)" }
@@ -441,6 +451,7 @@ function Connect-Profile {
 function Disconnect-Profile([switch]$ThenQuit) {
 	# Pendant une connexion : l'étape en cours est arrêtée (« Annuler »).
 	if ($state.Busy -and $state.Step) { Stop-ChildProcess $state.Step; $state.Step = $null; $state.Steps.Clear(); $state.Busy = $false }
+	$state.Generation++
 	$p = $ui.ProfileList.SelectedItem
 	$steps = @()
 	if ($p) { $steps += , @('--terminate', '--ike', $p.Name, '--timeout', '10') }
@@ -469,7 +480,10 @@ function Update-Poll {
 		if (-not $state.Poll.Process.HasExited) { return }
 		Update-Readers
 		$raw = $state.Poll.Output.ToString()
+		$gen = $state.Poll.Generation
 		$state.Poll = $null
+		# Interrogation lancée avant une connexion ou une déconnexion : résultat périmé, ignoré.
+		if ($gen -ne $state.Generation) { return }
 		if ($p -and -not $state.Busy -and $state.Current -ne 'Error') {
 			$s = Get-TunnelState -Raw $raw -Name $p.Name
 			if ($s -ne $state.Current) {
@@ -492,7 +506,7 @@ function Update-Poll {
 	}
 	if ($null -eq $p) { return }
 	$proc = Invoke-Swanctl @('--list-sas', '--ike', $p.Name, '--raw')
-	$state.Poll = @{ Process = $proc; Output = (Watch-Capture $proc) }
+	$state.Poll = @{ Process = $proc; Output = (Watch-Capture $proc); Generation = $state.Generation }
 }
 
 function Update-LogStream {
