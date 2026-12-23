@@ -721,31 +721,25 @@ function Set-Setting([string]$Key, $Value) {
 # Bouclier seul (variante petite taille, voir New-ShieldBitmap) et pastille de couleur selon
 # l'état ; quatre icônes créées une fois, à la taille des petites icônes de Windows, sur un
 # fond explicitement transparent (sinon les pixels non dessinés sont quelconques).
-function New-StateIcon([string]$Color, [string]$Glyph) {
-	# Pastille d'état à la manière de Windows Defender : environ 60 % de l'icône, en bas à
-	# droite, avec un symbole blanc (coche : connecté ; croix : échec).
+function New-StateIcon([string]$Color) {
+	# Pastille d'état unie, sans symbole, en bas à droite : environ la moitié de l'icône,
+	# pour laisser voir le bouclier. Gris : déconnecté ; orange : connexion ; vert :
+	# connecté ; rouge : échec.
 	$size = [Math]::Max(16, [System.Windows.Forms.SystemInformation]::SmallIconSize.Width)
 	$bmp = New-ShieldBitmap $size
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
 	$g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
-	if ($Color) {
-		$d = [single][Math]::Round($size * 0.6); $o = [single]($size - $d)
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), $o, $o, $d, $d)
-		$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), ([single][Math]::Max(1.3, $d * 0.16))
-		$pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
-		$pt = { param($x, $y) New-Object System.Drawing.PointF ([single]($o + $d * $x)), ([single]($o + $d * $y)) }
-		if ($Glyph -eq 'check') { $g.DrawLines($pen, [System.Drawing.PointF[]]@((& $pt 0.27 0.52), (& $pt 0.44 0.69), (& $pt 0.74 0.34))) }
-		if ($Glyph -eq 'cross') { $g.DrawLine($pen, (& $pt 0.32 0.32), (& $pt 0.68 0.68)); $g.DrawLine($pen, (& $pt 0.68 0.32), (& $pt 0.32 0.68)) }
-		$pen.Dispose()
-	}
-	$g.Dispose()
+	$d = [single][Math]::Round($size * 0.5); $o = [single]($size - $d)
+	$brush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))
+	$g.FillEllipse($brush, $o, $o, $d, $d)
+	$brush.Dispose(); $g.Dispose()
 	[System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 $trayIcons = @{
-	Disconnected = New-StateIcon ''
+	Disconnected = New-StateIcon '#8A94A6'
 	Connecting   = New-StateIcon '#F5A623'
-	Connected    = New-StateIcon '#22A045' 'check'
-	Error        = New-StateIcon '#E3051B' 'cross'
+	Connected    = New-StateIcon '#22A045'
+	Error        = New-StateIcon '#E3051B'
 }
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = $trayIcons.Disconnected
