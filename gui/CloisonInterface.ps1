@@ -140,8 +140,9 @@ $maxLogLines = 800
 $settingsPath = Join-Path $env:APPDATA 'CloisonOS\interface.json'
 $settings = Read-CloisonSettings -Path $settingsPath
 
-# Étapes du résumé, dans l'ordre. Le DNS s'y ajoutera avec client-windows#12.
-$stepLabels = [ordered]@{ gateway = 'Passerelle jointe'; auth = 'Authentification'; address = 'Adresse attribuée'; tunnel = 'Tunnel établi' }
+# Étapes du résumé, dans l'ordre. Le DNS est appliqué par le service (correctif 0004,
+# client-windows#12), pendant l'établissement, avant la fin du tunnel.
+$stepLabels = [ordered]@{ gateway = 'Passerelle jointe'; auth = 'Authentification'; address = 'Adresse attribuée'; dns = 'DNS appliqué'; tunnel = 'Tunnel établi' }
 $glyphs = @{ done = [string][char]0xE73E; running = [string][char]0xE895; wait = [string][char]0xEA3A; failed = [string][char]0xE711 }
 foreach ($k in $stepLabels.Keys) { $state.Progress[$k] = @{ Status = 'wait'; Detail = '' } }
 
@@ -316,6 +317,13 @@ function Update-Buttons {
 	$menuDisconnect.Enabled = $state.Current -in 'Connected', 'Connecting'
 }
 
+function Format-Networks([string[]]$Networks) {
+	# Un réseau par ligne, 4 au plus ; au-delà, « , … » sur la quatrième (liste complète en info-bulle).
+	$n = @($Networks)
+	if ($n.Count -le 4) { return ($n -join "`n") }
+	(($n[0..2] + ($n[3] + ', …')) -join "`n")
+}
+
 function Update-Session {
 	$i = $state.Info
 	if ($null -eq $i) { $ui.SessionList.ItemsSource = $null; $ui.SessionVide.Visibility = 'Visible'; return }
@@ -324,12 +332,15 @@ function Update-Session {
 	$rows = @(
 		@('Passerelle', $(if ($p) { $p.Gateway } else { $i.RemoteId })),
 		@('Adresse', $(if ($v4) { $v4 } else { ($i.Vips -join ', ') })),
-		@('Réseaux', ($i.RemoteTs -join ', ')),
+		@('Réseaux', (Format-Networks $i.RemoteTs), ($i.RemoteTs -join "`n")),
 		@('Chiffrement', $i.Suite),
 		@('Reçu', (Format-CloisonBytes $i.BytesIn)),
 		@('Envoyé', (Format-CloisonBytes $i.BytesOut))
 	)
-	$ui.SessionList.ItemsSource = @($rows | ForEach-Object { [pscustomobject]@{ Cle = $_[0]; Valeur = $_[1] } })
+	$ui.SessionList.ItemsSource = @($rows | ForEach-Object {
+		$tip = if ($_.Count -gt 2) { $_[2] } else { $null }
+		[pscustomobject]@{ Cle = $_[0]; Valeur = $_[1]; Tip = $tip }
+	})
 	$ui.SessionVide.Visibility = 'Collapsed'
 }
 

@@ -1,0 +1,561 @@
+CloisonOS (client-windows#12) : DNS du tunnel sous Windows.
+
+strongSwan 6.2.0 pour Windows n'applique pas les attributs DNS reçus de la passerelle
+(« handling INTERNAL_IP4_DNS attribute failed ») : le greffon resolve n'existe que sous Unix.
+Ce correctif ajoute à kernel-iph un gestionnaire d'attributs, exécuté par le service
+(LocalSystem) :
+
+- INTERNAL_IP4_DNS, INTERNAL_IP6_DNS : serveurs DNS posés sur l'interface du tunnel (alias
+  charon.plugins.kernel-iph.dns_interface, « ipsec0 » par défaut) par SetInterfaceDnsSettings
+  (Windows 10 2004 et suivants, chargé par GetProcAddress : absent des en-têtes MinGW) ;
+- INTERNAL_DNS_DOMAIN : suffixe de connexion (premier domaine) et liste de recherche ; une
+  règle NRPT par domaine (DNS partagé : seuls ces domaines passent par le DNS du tunnel),
+  sous la clé NRPT locale, nommée « CloisonOS-<n> » ; domaine accepté seulement en lettres,
+  chiffres, points et tirets, 253 caractères au plus ; 8 serveurs et 8 domaines au plus ;
+- cache DNS vidé après chaque changement ; tout est retiré à la fermeture du tunnel, et les
+  règles CloisonOS restées d'un arrêt brutal sont retirées au démarrage.
+
+--- a/src/libcharon/plugins/kernel_iph/kernel_iph_plugin.c
++++ b/src/libcharon/plugins/kernel_iph/kernel_iph_plugin.c
+@@ -15,22 +15,504 @@
+  */
+ 
+ 
++#include <winsock2.h>
++#include <ws2ipdef.h>
++#include <windows.h>
++#include <iphlpapi.h>
++#include <netioapi.h>
++
+ #include "kernel_iph_plugin.h"
+ #include "kernel_iph_net.h"
+ 
++#include <daemon.h>
++#include <threading/mutex.h>
++#include <collections/linked_list.h>
++#include <attributes/attribute_handler.h>
++
++#include <ctype.h>
++
++/*
++ * DNS of the tunnel on Windows, CloisonOS (client-windows#12). Windows has no
++ * resolve plugin: the DNS servers and domains received from the gateway
++ * (INTERNAL_IP4_DNS, INTERNAL_IP6_DNS, INTERNAL_DNS_DOMAIN) are applied here,
++ * by the service (LocalSystem):
++ * - DNS servers and suffix on the interface of the tunnel (alias given by
++ *   charon.plugins.kernel-iph.dns_interface, "ipsec0" by default), through
++ *   SetInterfaceDnsSettings (Windows 10 2004 and later);
++ * - one NRPT rule per domain, sending its names to the DNS of the tunnel
++ *   (split DNS), under the local NRPT key, named "CloisonOS-<n>";
++ * - everything removed on release, and stale rules removed at start.
++ */
++
++#define DNS_NRPT_KEY "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters\\DnsPolicyConfig"
++#define DNS_NRPT_PREFIX "CloisonOS-"
++#define DNS_MAX_ENTRIES 8
++
++/* SetInterfaceDnsSettings is missing from the MinGW headers: own definitions,
++ * as documented by Microsoft (netioapi.h, DNS_INTERFACE_SETTINGS version 1). */
++typedef struct {
++	ULONG Version;
++	ULONG64 Flags;
++	PWSTR Domain;
++	PWSTR NameServer;
++	PWSTR SearchList;
++	ULONG RegistrationEnabled;
++	ULONG RegisterAdapterName;
++	ULONG EnableLLMNR;
++	ULONG QueryAdapterName;
++	PWSTR ProfileNameServer;
++} cloison_dns_interface_settings_t;
++
++#define CLOISON_DNS_SETTING_IPV6 0x0001
++#define CLOISON_DNS_SETTING_NAMESERVER 0x0002
++#define CLOISON_DNS_SETTING_SEARCHLIST 0x0004
++#define CLOISON_DNS_SETTING_DOMAIN 0x0020
++
++typedef DWORD (WINAPI *set_dns_settings_t)(GUID, const cloison_dns_interface_settings_t*);
++typedef BOOL (WINAPI *flush_cache_t)(void);
++
+ typedef struct private_kernel_iph_plugin_t private_kernel_iph_plugin_t;
+ 
+ /**
+  * Private data of kernel iph plugin
+  */
++/**
++ * DNS attribute handler (CloisonOS). The handler interface must be the first
++ * member: METHOD() casts the interface pointer to this structure.
++ */
++typedef struct {
++
++	/**
++	 * Implements attribute_handler_t
++	 */
++	attribute_handler_t handler;
++
++	/**
++	 * DNS servers received (host_t*)
++	 */
++	linked_list_t *servers;
++
++	/**
++	 * DNS domains received (char*)
++	 */
++	linked_list_t *domains;
++
++	/**
++	 * Protects servers and domains
++	 */
++	mutex_t *mutex;
++} private_kernel_iph_dns_t;
++
+ struct private_kernel_iph_plugin_t {
+ 
+ 	/**
+ 	 * Implements plugin interface
+ 	 */
+ 	kernel_iph_plugin_t public;
++
++	/**
++	 * DNS attribute handler (CloisonOS)
++	 */
++	private_kernel_iph_dns_t *dns;
+ };
+ 
++/**
++ * Remove the NRPT rules of CloisonOS.
++ */
++static void dns_nrpt_clear()
++{
++	char name[256];
++	DWORD len, i = 0;
++	HKEY key;
++
++	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, DNS_NRPT_KEY, 0,
++					  KEY_READ | KEY_WRITE, &key) != ERROR_SUCCESS)
++	{
++		return;
++	}
++	while (TRUE)
++	{
++		len = sizeof(name);
++		if (RegEnumKeyExA(key, i, name, &len, NULL, NULL, NULL,
++						  NULL) != ERROR_SUCCESS)
++		{
++			break;
++		}
++		if (strpfx(name, DNS_NRPT_PREFIX) &&
++			RegDeleteKeyA(key, name) == ERROR_SUCCESS)
++		{
++			continue;
++		}
++		i++;
++	}
++	RegCloseKey(key);
++}
++
++/**
++ * Add an NRPT rule sending ".domain" to the given servers ("a;b").
++ */
++static bool dns_nrpt_add(int n, char *domain, char *servers)
++{
++	char sub[256], multi[260];
++	DWORD version = 2, options = 8;
++	HKEY key;
++	int len;
++	bool ok;
++
++	len = snprintf(sub, sizeof(sub), DNS_NRPT_KEY "\\" DNS_NRPT_PREFIX "%d", n);
++	if (len < 0 || len >= (int)sizeof(sub))
++	{
++		return FALSE;
++	}
++	if (RegCreateKeyExA(HKEY_LOCAL_MACHINE, sub, 0, NULL, 0, KEY_WRITE, NULL,
++						&key, NULL) != ERROR_SUCCESS)
++	{
++		return FALSE;
++	}
++	/* REG_MULTI_SZ: ".domain" then two NULs */
++	len = snprintf(multi, sizeof(multi) - 1, ".%s", domain);
++	if (len < 0 || len >= (int)sizeof(multi) - 1)
++	{
++		RegCloseKey(key);
++		return FALSE;
++	}
++	multi[len + 1] = '\0';
++	ok = RegSetValueExA(key, "Name", 0, REG_MULTI_SZ, (BYTE*)multi,
++						len + 2) == ERROR_SUCCESS &&
++		 RegSetValueExA(key, "GenericDNSServers", 0, REG_SZ, (BYTE*)servers,
++						strlen(servers) + 1) == ERROR_SUCCESS &&
++		 RegSetValueExA(key, "ConfigOptions", 0, REG_DWORD, (BYTE*)&options,
++						sizeof(options)) == ERROR_SUCCESS &&
++		 RegSetValueExA(key, "Version", 0, REG_DWORD, (BYTE*)&version,
++						sizeof(version)) == ERROR_SUCCESS &&
++		 RegSetValueExA(key, "IPSECCARestriction", 0, REG_SZ, (BYTE*)"",
++						1) == ERROR_SUCCESS &&
++		 RegSetValueExA(key, "Comment", 0, REG_SZ, (BYTE*)"CloisonOS VPN",
++						strlen("CloisonOS VPN") + 1) == ERROR_SUCCESS;
++	RegCloseKey(key);
++	return ok;
++}
++
++/**
++ * Convert to a newly allocated wide string, NULL on failure.
++ */
++static PWSTR dns_wide(char *str)
++{
++	int len = MultiByteToWideChar(CP_UTF8, 0, str, -1, NULL, 0);
++	PWSTR w;
++
++	if (len <= 0)
++	{
++		return NULL;
++	}
++	w = calloc(len, sizeof(WCHAR));
++	MultiByteToWideChar(CP_UTF8, 0, str, -1, w, len);
++	return w;
++}
++
++/**
++ * Set the DNS servers of one family (and the suffix) on the interface.
++ */
++static void dns_set_interface(GUID guid, int family, char *servers,
++							  char *suffix, char *search)
++{
++	cloison_dns_interface_settings_t s = {
++		.Version = 1,
++		.Flags = CLOISON_DNS_SETTING_NAMESERVER,
++	};
++	set_dns_settings_t set_dns;
++	DWORD ret;
++
++	set_dns = (set_dns_settings_t)GetProcAddress(GetModuleHandleA("iphlpapi.dll"),
++												 "SetInterfaceDnsSettings");
++	if (!set_dns)
++	{
++		DBG1(DBG_KNL, "SetInterfaceDnsSettings unavailable (Windows 10 2004 or "
++			 "later required), DNS of the tunnel not set on the interface");
++		return;
++	}
++	if (family == AF_INET6)
++	{
++		s.Flags |= CLOISON_DNS_SETTING_IPV6;
++	}
++	else
++	{
++		s.Flags |= CLOISON_DNS_SETTING_DOMAIN | CLOISON_DNS_SETTING_SEARCHLIST;
++		s.Domain = dns_wide(suffix);
++		s.SearchList = dns_wide(search);
++	}
++	s.NameServer = dns_wide(servers);
++	ret = set_dns(guid, &s);
++	if (ret != NO_ERROR)
++	{
++		DBG1(DBG_KNL, "setting DNS of the tunnel interface failed: %lu", ret);
++	}
++	free(s.NameServer);
++	free(s.Domain);
++	free(s.SearchList);
++}
++
++/**
++ * Apply the current servers and domains (or remove everything if empty).
++ */
++static void dns_apply(private_kernel_iph_dns_t *this)
++{
++	char v4[256] = "", v6[512] = "", all[768] = "", search[1024] = "";
++	char *iface, *domain, *suffix = "", buf[64];
++	enumerator_t *enumerator;
++	NET_LUID luid;
++	GUID guid;
++	host_t *host;
++	bool have_if;
++	int n = 0;
++
++	iface = lib->settings->get_str(lib->settings,
++							"%s.plugins.kernel-iph.dns_interface", "ipsec0", lib->ns);
++	{
++		PWSTR wiface = dns_wide(iface);
++
++		have_if = wiface && ConvertInterfaceAliasToLuid(wiface, &luid) == NO_ERROR &&
++				  ConvertInterfaceLuidToGuid(&luid, &guid) == NO_ERROR;
++		free(wiface);
++	}
++
++	enumerator = this->servers->create_enumerator(this->servers);
++	while (enumerator->enumerate(enumerator, &host))
++	{
++		snprintf(buf, sizeof(buf), "%H", host);
++		if (host->get_family(host) == AF_INET6)
++		{
++			snprintf(v6 + strlen(v6), sizeof(v6) - strlen(v6), "%s%s", v6[0] ? "," : "", buf);
++		}
++		else
++		{
++			snprintf(v4 + strlen(v4), sizeof(v4) - strlen(v4), "%s%s", v4[0] ? "," : "", buf);
++		}
++		snprintf(all + strlen(all), sizeof(all) - strlen(all), "%s%s", all[0] ? ";" : "", buf);
++	}
++	enumerator->destroy(enumerator);
++
++	enumerator = this->domains->create_enumerator(this->domains);
++	while (enumerator->enumerate(enumerator, &domain))
++	{
++		if (!suffix[0])
++		{
++			suffix = domain;
++		}
++		snprintf(search + strlen(search), sizeof(search) - strlen(search), "%s%s",
++				 search[0] ? "," : "", domain);
++	}
++	enumerator->destroy(enumerator);
++
++	if (have_if)
++	{
++		dns_set_interface(guid, AF_INET, v4, suffix, search);
++		dns_set_interface(guid, AF_INET6, v6, "", "");
++	}
++	else
++	{
++		DBG1(DBG_KNL, "tunnel interface '%s' not found, DNS not set on it", iface);
++	}
++
++	dns_nrpt_clear();
++	if (all[0])
++	{
++		enumerator = this->domains->create_enumerator(this->domains);
++		while (enumerator->enumerate(enumerator, &domain))
++		{
++			if (!dns_nrpt_add(n++, domain, all))
++			{
++				DBG1(DBG_KNL, "adding NRPT rule for '%s' failed", domain);
++			}
++		}
++		enumerator->destroy(enumerator);
++	}
++	{
++		HMODULE dnsapi = LoadLibraryA("dnsapi.dll");
++		flush_cache_t flush;
++
++		if (dnsapi)
++		{
++			flush = (flush_cache_t)GetProcAddress(dnsapi, "DnsFlushResolverCache");
++			if (flush)
++			{
++				flush();
++			}
++			FreeLibrary(dnsapi);
++		}
++	}
++	if (all[0] || search[0])
++	{
++		DBG1(DBG_KNL, "DNS of the tunnel: servers %s, domains %s (interface %s)",
++			 all[0] ? all : "none", search[0] ? search : "none", iface);
++	}
++	else
++	{
++		DBG1(DBG_KNL, "DNS of the tunnel removed");
++	}
++}
++
++/**
++ * Check a domain received in INTERNAL_DNS_DOMAIN, returns a copy or NULL.
++ */
++static char *dns_domain(chunk_t data)
++{
++	size_t i;
++
++	if (data.len == 0 || data.len > 253)
++	{
++		return NULL;
++	}
++	for (i = 0; i < data.len; i++)
++	{
++		if (!isalnum((unsigned char)data.ptr[i]) && data.ptr[i] != '.' && data.ptr[i] != '-')
++		{
++			return NULL;
++		}
++	}
++	if (data.ptr[0] == '.' || data.ptr[0] == '-')
++	{
++		return NULL;
++	}
++	return strndup(data.ptr, data.len);
++}
++
++METHOD(attribute_handler_t, dns_handle, bool,
++	private_kernel_iph_dns_t *this, ike_sa_t *ike_sa,
++	configuration_attribute_type_t type, chunk_t data)
++{
++	host_t *host;
++	char *domain;
++
++	switch (type)
++	{
++		case INTERNAL_IP4_DNS:
++		case INTERNAL_IP6_DNS:
++			host = host_create_from_chunk(type == INTERNAL_IP4_DNS ? AF_INET : AF_INET6,
++										  data, 0);
++			if (!host || host->is_anyaddr(host))
++			{
++				DESTROY_IF(host);
++				return FALSE;
++			}
++			this->mutex->lock(this->mutex);
++			if (this->servers->get_count(this->servers) >= DNS_MAX_ENTRIES)
++			{
++				this->mutex->unlock(this->mutex);
++				host->destroy(host);
++				return FALSE;
++			}
++			this->servers->insert_last(this->servers, host);
++			dns_apply(this);
++			this->mutex->unlock(this->mutex);
++			return TRUE;
++		case INTERNAL_DNS_DOMAIN:
++			domain = dns_domain(data);
++			if (!domain)
++			{
++				DBG1(DBG_KNL, "invalid DNS domain received, ignored");
++				return FALSE;
++			}
++			this->mutex->lock(this->mutex);
++			if (this->domains->get_count(this->domains) >= DNS_MAX_ENTRIES)
++			{
++				this->mutex->unlock(this->mutex);
++				free(domain);
++				return FALSE;
++			}
++			this->domains->insert_last(this->domains, domain);
++			dns_apply(this);
++			this->mutex->unlock(this->mutex);
++			return TRUE;
++		default:
++			return FALSE;
++	}
++}
++
++METHOD(attribute_handler_t, dns_release, void,
++	private_kernel_iph_dns_t *this, ike_sa_t *ike_sa,
++	configuration_attribute_type_t type, chunk_t data)
++{
++	enumerator_t *enumerator;
++	host_t *host, *found;
++	char *domain;
++
++	this->mutex->lock(this->mutex);
++	switch (type)
++	{
++		case INTERNAL_IP4_DNS:
++		case INTERNAL_IP6_DNS:
++			found = host_create_from_chunk(type == INTERNAL_IP4_DNS ? AF_INET : AF_INET6,
++										   data, 0);
++			if (found)
++			{
++				enumerator = this->servers->create_enumerator(this->servers);
++				while (enumerator->enumerate(enumerator, &host))
++				{
++					if (host->ip_equals(host, found))
++					{
++						this->servers->remove_at(this->servers, enumerator);
++						host->destroy(host);
++						break;
++					}
++				}
++				enumerator->destroy(enumerator);
++				found->destroy(found);
++			}
++			break;
++		case INTERNAL_DNS_DOMAIN:
++			enumerator = this->domains->create_enumerator(this->domains);
++			while (enumerator->enumerate(enumerator, &domain))
++			{
++				if (strlen(domain) == data.len && strneq(domain, data.ptr, data.len))
++				{
++					this->domains->remove_at(this->domains, enumerator);
++					free(domain);
++					break;
++				}
++			}
++			enumerator->destroy(enumerator);
++			break;
++		default:
++			break;
++	}
++	dns_apply(this);
++	this->mutex->unlock(this->mutex);
++}
++
++METHOD(attribute_handler_t, dns_create_attribute_enumerator, enumerator_t*,
++	private_kernel_iph_dns_t *this, ike_sa_t *ike_sa, linked_list_t *vips)
++{
++	return enumerator_create_empty();
++}
++
++/**
++ * Register the DNS handler
++ */
++static bool dns_plugin_cb(private_kernel_iph_plugin_t *plugin,
++						  plugin_feature_t *feature, bool reg, void *cb_data)
++{
++	private_kernel_iph_dns_t *this = plugin->dns;
++
++	if (reg)
++	{
++		dns_nrpt_clear();
++		charon->attributes->add_handler(charon->attributes, &this->handler);
++	}
++	else
++	{
++		charon->attributes->remove_handler(charon->attributes, &this->handler);
++		this->mutex->lock(this->mutex);
++		this->servers->destroy_offset(this->servers, offsetof(host_t, destroy));
++		this->domains->destroy_function(this->domains, free);
++		this->servers = linked_list_create();
++		this->domains = linked_list_create();
++		dns_apply(this);
++		this->mutex->unlock(this->mutex);
++	}
++	return TRUE;
++}
++
+ METHOD(plugin_t, get_name, char*,
+ 	private_kernel_iph_plugin_t *this)
+ {
+@@ -43,6 +525,8 @@
+ 	static plugin_feature_t f[] = {
+ 		PLUGIN_CALLBACK(kernel_net_register, kernel_iph_net_create),
+ 			PLUGIN_PROVIDE(CUSTOM, "kernel-net"),
++		PLUGIN_CALLBACK((plugin_feature_callback_t)dns_plugin_cb, NULL),
++			PLUGIN_PROVIDE(CUSTOM, "kernel-iph-dns"),
+ 	};
+ 	*features = f;
+ 	return countof(f);
+@@ -51,6 +535,10 @@
+ METHOD(plugin_t, destroy, void,
+ 	private_kernel_iph_plugin_t *this)
+ {
++	this->dns->servers->destroy_offset(this->dns->servers, offsetof(host_t, destroy));
++	this->dns->domains->destroy_function(this->dns->domains, free);
++	this->dns->mutex->destroy(this->dns->mutex);
++	free(this->dns);
+ 	free(this);
+ }
+ 
+@@ -70,6 +558,16 @@
+ 			},
+ 		},
+ 	);
++	INIT(this->dns,
++		.handler = {
++			.handle = _dns_handle,
++			.release = _dns_release,
++			.create_attribute_enumerator = _dns_create_attribute_enumerator,
++		},
++		.servers = linked_list_create(),
++		.domains = linked_list_create(),
++		.mutex = mutex_create(MUTEX_TYPE_DEFAULT),
++	);
+ 
+ 	return &this->public.plugin;
+ }
