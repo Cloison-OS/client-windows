@@ -149,7 +149,7 @@ Tant qu'aucun certificat de signature de code n'est disponible, le `.msi` et les
    sh scripts/build-wsl.sh && sh scripts/build-relay.sh && python3 -I scripts/package.py 0.0.1
    ```
    Résultat dans `build/release/`. Ses binaires diffèrent de ceux de la CI, car les versions de MinGW et de GCC ne sont pas les mêmes.
-2. **Étiquette signée** `v<version>` sur `main` : le workflow `Version` (`.github/workflows/release.yml`) construit, ajoute l'attestation de provenance GitHub, refait une construction indépendante dans un autre chemin et la compare (fichiers livrés et `.zip` identiques), puis crée une **version brouillon, non signée**. Un lancement manuel du workflow construit et compare, sans version.
+2. **Étiquette signée** `v<version>` sur `main` : le workflow `Version` (`.github/workflows/release.yml`) construit, ajoute l'attestation de provenance GitHub, refait une construction indépendante dans un autre chemin et la compare (fichiers livrés et `.zip` identiques), puis crée une **version brouillon, non signée**. Une étiquette avec suffixe (`v0.0.1-rc.4`) donne un brouillon déjà marqué **pré-version**. Un lancement manuel du workflow construit et compare, sans version.
 3. **Construction indépendante** par le porteur, dans le même système que la CI (Ubuntu 24.04, image épinglée par empreinte, podman ou docker) : `sh scripts/build-container.sh <version> v<version>`.
 4. **Signature hors ligne** par le porteur : `sh scripts/sign-release.sh v<version> signature/cloisonos-release-signing.crt <clé>`. La phrase de passe de la clé est demandée, ou lue selon `SIGN_PASSIN` (syntaxe `-passin` d'OpenSSL, par exemple `fd:3`), pour ne jamais l'écrire sur disque. Le script :
    - vérifie l'attestation de chaque paquet et `SHA256SUMS` ;

@@ -175,7 +175,11 @@ jobs:
           **Vérifier la signature avant toute installation** : SHA256SUMS et SHA256SUMS.p7s,
           procédure et empreinte du certificat dans le README du dépôt.
           EOT
-          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+          # Étiquette avec suffixe (v0.0.1-rc.4) : pré-version au sens SemVer, marquée comme telle
+          # sur GitHub, pour ne jamais apparaître comme « dernière version ».
+          pre=()
+          case "$TAG" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag "${pre[@]}" \
             --title "CloisonOS client Windows $VERSION" --notes-file notes.md \
             release/CloisonOS-$VERSION.msi release/CloisonOS-$VERSION.zip \
             release/CloisonOS-$VERSION-sources.tar.gz release/CloisonOS-$VERSION-MANIFEST.sha256 \
