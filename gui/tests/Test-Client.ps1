@@ -133,6 +133,29 @@ try {
 	Remove-Item -LiteralPath (Join-Path $m 'MANIFEST.sha256')
 	Check 'manifeste : absent' { (Test-CloisonManifest -Directory $m) -contains 'MANIFEST.sha256 absent' }
 
+	# --- Composants et licences ---
+	$lic = Join-Path $tmp 'licenses'
+	New-Item -ItemType Directory -Path $lic | Out-Null
+	[System.IO.File]::WriteAllText((Join-Path $lic 'A.txt'), 'texte A')
+	function Write-Components([string]$File = 'A.txt', [string]$Sources = 'https://github.com/Cloison-OS/client-windows/releases/tag/v0.0.1-rc.3') {
+		$j = @{ product = 'CloisonOS accès nomade'; version = '0.0.1-rc.3'; sources = $Sources
+			components = @(@{ name = 'Composant A'; version = '1.0'; license = 'BSD-2-Clause'; file = $File }) } | ConvertTo-Json -Depth 4
+		[System.IO.File]::WriteAllText((Join-Path $lic 'components.json'), $j, (New-Object System.Text.UTF8Encoding $false))
+	}
+	Write-Components
+	Check 'licences : liste lue' {
+		$i = Read-CloisonComponents -Directory $lic
+		$i.Version -eq '0.0.1-rc.3' -and $i.Components.Count -eq 1 -and $i.Components[0].Label -eq 'Composant A 1.0 : BSD-2-Clause' -and (Test-Path $i.Components[0].Path)
+	}
+	Write-Components -File '..\hors.txt'
+	Check 'licences : nom de fichier remontant refusé' { Throws { Read-CloisonComponents -Directory $lic } 'refusé' }
+	Write-Components -File 'B.txt'
+	Check 'licences : texte absent détecté' { Throws { Read-CloisonComponents -Directory $lic } 'absente' }
+	Write-Components -Sources 'https://exemple.invalid/sources'
+	Check 'licences : adresse des sources étrangère refusée' { Throws { Read-CloisonComponents -Directory $lic } 'inattendue' }
+	Remove-Item -LiteralPath (Join-Path $lic 'components.json')
+	Check 'licences : components.json absent' { Throws { Read-CloisonComponents -Directory $lic } 'absent' }
+
 	# --- Fenêtre ---
 	Check 'fenêtre XAML chargée' {
 		$out = & powershell.exe -NoProfile -STA -File (Join-Path $gui 'CloisonInterface.ps1') -SelfTest 2>&1

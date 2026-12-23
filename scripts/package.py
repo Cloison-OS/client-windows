@@ -11,6 +11,7 @@
 
 import gzip
 import hashlib
+import json
 import os
 import posixpath
 import re
@@ -40,7 +41,8 @@ NS = uuid.UUID("0c7e2f3a-9b1d-4e8f-a6c5-d4b3a2f1e0c9")
 
 BINARIES = ["charon-svc.exe", "swanctl.exe", "libcrypto-3-x64.dll", "wintun.dll",
             "cloison-ikev2-tcpd.exe"]
-GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml"]
+GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml",
+       "gui/CloisonAbout.xaml"]
 TOOLS = ["tools/Import-CloisonProfile.ps1"]
 ZIP_ONLY = ["tools/Install-CloisonOS.ps1", "tools/Uninstall-CloisonOS.ps1"]
 
@@ -65,16 +67,55 @@ def epoch():
     return int(v)
 
 
-def licenses(dest):
-    """Licences des composants livrés, et l'avis sur les sources."""
+# Versions des composants tiers livrés : une seule source pour NOTICE.txt et pour
+# licenses/components.json, que lit la fenêtre « À propos et licences » de l'interface.
+STRONGSWAN = "6.2.0"
+OPENSSL = "3.5.10"
+WINTUN = "0.14.1"
+SOURCES_URL = "https://github.com/Cloison-OS/client-windows/releases/tag/v{v}"
+
+
+def helpers_commit():
+    """Commit de helpers dont vient le relais (scripts/build-relay.sh)."""
+    return subprocess.run(["git", "-C", os.path.join(BUILD, "src", "helpers"), "rev-parse",
+                           "--short=12", "HEAD"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def components(version):
+    """Composants livrés, pour licenses/components.json (fichier = texte de licence)."""
+    return {
+        "product": PRODUCT,
+        "version": version,
+        "sources": SOURCES_URL.format(v=version),
+        "components": [
+            {"name": "Client nomade CloisonOS (interface, scripts)", "version": version,
+             "license": "BSD-2-Clause", "file": "CloisonOS-client-windows.txt"},
+            {"name": "cloison-ikev2-tcpd (relais IKEv2 et ESP sur TCP)",
+             "version": "helpers " + helpers_commit(), "license": "BSD-2-Clause",
+             "file": "cloison-ikev2-tcpd.txt"},
+            {"name": "strongSwan (charon-svc, swanctl), avec correctifs", "version": STRONGSWAN,
+             "license": "GPL-2.0-or-later", "file": "strongSwan-GPL-2.0.txt"},
+            {"name": "strongSwan : avis de licence", "version": STRONGSWAN,
+             "license": "GPL-2.0-or-later", "file": "strongSwan-LICENSE.txt"},
+            {"name": "OpenSSL (libcrypto)", "version": OPENSSL, "license": "Apache-2.0",
+             "file": "OpenSSL-Apache-2.0.txt"},
+            {"name": "Wintun (pilote, DLL signée non modifiée)", "version": WINTUN,
+             "license": "Licence des binaires précompilés de Wintun", "file": "Wintun.txt"},
+        ],
+    }
+
+
+def licenses(dest, version):
+    """Licences des composants livrés, leur liste (components.json) et l'avis sur les sources."""
     src = os.path.join(BUILD, "src")
-    swan = os.path.join(src, "strongswan-6.2.0")
+    swan = os.path.join(src, f"strongswan-{STRONGSWAN}")
     pairs = [
         (os.path.join(ROOT, "LICENSE"), "CloisonOS-client-windows.txt"),
         (os.path.join(src, "helpers", "LICENSE"), "cloison-ikev2-tcpd.txt"),
         (os.path.join(swan, "COPYING"), "strongSwan-GPL-2.0.txt"),
         (os.path.join(swan, "LICENSE"), "strongSwan-LICENSE.txt"),
-        (os.path.join(src, "openssl-3.5.10", "LICENSE.txt"), "OpenSSL-Apache-2.0.txt"),
+        (os.path.join(src, f"openssl-{OPENSSL}", "LICENSE.txt"), "OpenSSL-Apache-2.0.txt"),
         (os.path.join(src, "wintun", "LICENSE.txt"), "Wintun.txt"),
     ]
     os.makedirs(dest)
@@ -82,21 +123,28 @@ def licenses(dest):
         if not os.path.isfile(s):
             fail(f"licence absente : {s}")
         shutil.copyfile(s, os.path.join(dest, d))
+    comp = components(version)
+    assert sorted(c["file"] for c in comp["components"]) == sorted(d for _, d in pairs)
+    with open(os.path.join(dest, "components.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(comp, f, ensure_ascii=False, indent=2)
+        f.write("\n")
 
 
 NOTICE = """CloisonOS : client nomade Windows, version {v}
 
 Composants livrés :
-- strongSwan 6.2.0 (charon-svc.exe, swanctl.exe), GPLv2, avec les correctifs du dépôt
+- strongSwan {swan} (charon-svc.exe, swanctl.exe), GPLv2, avec les correctifs du dépôt
   client-windows (patches/strongswan/) ;
-- OpenSSL 3.5.10 (libcrypto-3-x64.dll), licence Apache 2.0 ;
-- Wintun 0.14.1 (wintun.dll), redistribuée sans modification selon sa licence ;
+- OpenSSL {ossl} (libcrypto-3-x64.dll), licence Apache 2.0 ;
+- Wintun {wintun} (wintun.dll), redistribuée sans modification selon sa licence ;
 - cloison-ikev2-tcpd (relais IKEv2 et ESP sur TCP, RFC 9329), BSD-2-Clause ;
 - interface et scripts du client, BSD-2-Clause.
 
 Sources : l'archive CloisonOS-{v}-sources.tar.gz de la même version, publiée à côté de ce
 fichier sur https://github.com/Cloison-OS/client-windows/releases, contient les sources de
 strongSwan et d'OpenSSL, les correctifs, les scripts de compilation et le code du client.
+
+Textes des licences : dossier licenses\, et fenêtre « À propos et licences » de l'interface.
 """
 
 
@@ -116,9 +164,9 @@ def assemble(version, name):
         d = os.path.join(tree, os.path.dirname(rel))
         os.makedirs(d, exist_ok=True)
         shutil.copyfile(os.path.join(ROOT, rel), os.path.join(tree, rel))
-    licenses(os.path.join(tree, "licenses"))
+    licenses(os.path.join(tree, "licenses"), version)
     with open(os.path.join(tree, "NOTICE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write(NOTICE.format(v=version))
+        f.write(NOTICE.format(v=version, swan=STRONGSWAN, ossl=OPENSSL, wintun=WINTUN))
     return tree
 
 
@@ -207,6 +255,10 @@ def wxs(tree, version):
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description={quoteattr(PRODUCT + " " + version)}/>
     <Media Id="1" Cabinet="cloisonos.cab" EmbedCab="yes"/>
+    <!-- Jamais de redémarrage automatique : si un fichier reste utilisé, l'installation se
+         termine avec le code 3010 (redémarrage nécessaire), et l'utilisateur choisit le moment.
+         Constaté en VM : en mode silencieux, Windows Installer redémarrait le poste (1641). -->
+    <Property Id="REBOOT" Value="ReallySuppress"/>
     <!-- Mise à jour : l'ancienne version est retirée APRÈS l'installation de la nouvelle
          (RemoveExistingProducts après InstallExecute), sinon son service est supprimé puis
          recréé sous le même nom, « marqué pour suppression », et ne démarre pas (erreur 1920,
@@ -284,7 +336,7 @@ def make_sources(name, ts):
     subprocess.run(["git", "-C", os.path.join(BUILD, "src", "helpers"), "archive",
                     "--format=tar", "-o", helpers, "HEAD"], check=True)
     upstream = [os.path.join(BUILD, "dl", f) for f in
-                ("strongswan-6.2.0.tar.bz2", "openssl-3.5.10.tar.gz", "wintun-0.14.1.zip")]
+                (f"strongswan-{STRONGSWAN}.tar.bz2", f"openssl-{OPENSSL}.tar.gz", f"wintun-{WINTUN}.zip")]
 
     def norm(ti):
         ti.uid = ti.gid = 0
