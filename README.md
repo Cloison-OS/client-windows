@@ -179,7 +179,7 @@ Deux constructions dans deux chemins différents donnent les mêmes binaires et 
 - De plus, les routes ne trouvent pas l'interface Wintun (`ipsec0`), cherchée par son GUID et non par son nom.
 - Le correctif pose et retire l'adresse virtuelle sur l'interface du tunnel, et cherche aussi les interfaces par leur nom.
 - Sans lui, le CHILD_SA d'un profil nomade échoue (« no acceptable traffic selectors »).
-- Les attributs DNS reçus (`INTERNAL_IP4_DNS`, domaine) ne sont pas encore appliqués.
+- Les attributs DNS reçus sont appliqués par le correctif suivant, `0004-windows-dns`.
 
 **DNS du tunnel sous Windows** (correctif `0004-windows-dns`, #12) : strongSwan pour Windows ignorait les serveurs DNS et les domaines envoyés par la passerelle (« handling INTERNAL_IP4_DNS attribute failed »). Le service les applique désormais lui-même :
 - **serveurs DNS** sur l'interface du tunnel (`ipsec0`, réglable par `charon.plugins.kernel-iph.dns_interface`) ;
