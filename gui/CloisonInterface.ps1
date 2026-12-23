@@ -317,6 +317,13 @@ function Update-Buttons {
 	$menuDisconnect.Enabled = $state.Current -in 'Connected', 'Connecting'
 }
 
+function Format-Networks([string[]]$Networks) {
+	# Un réseau par ligne, 4 au plus ; au-delà, « , … » sur la quatrième (liste complète en info-bulle).
+	$n = @($Networks)
+	if ($n.Count -le 4) { return ($n -join "`n") }
+	(($n[0..2] + ($n[3] + ', …')) -join "`n")
+}
+
 function Update-Session {
 	$i = $state.Info
 	if ($null -eq $i) { $ui.SessionList.ItemsSource = $null; $ui.SessionVide.Visibility = 'Visible'; return }
@@ -325,12 +332,15 @@ function Update-Session {
 	$rows = @(
 		@('Passerelle', $(if ($p) { $p.Gateway } else { $i.RemoteId })),
 		@('Adresse', $(if ($v4) { $v4 } else { ($i.Vips -join ', ') })),
-		@('Réseaux', ($i.RemoteTs -join ', ')),
+		@('Réseaux', (Format-Networks $i.RemoteTs), ($i.RemoteTs -join "`n")),
 		@('Chiffrement', $i.Suite),
 		@('Reçu', (Format-CloisonBytes $i.BytesIn)),
 		@('Envoyé', (Format-CloisonBytes $i.BytesOut))
 	)
-	$ui.SessionList.ItemsSource = @($rows | ForEach-Object { [pscustomobject]@{ Cle = $_[0]; Valeur = $_[1] } })
+	$ui.SessionList.ItemsSource = @($rows | ForEach-Object {
+		$tip = if ($_.Count -gt 2) { $_[2] } else { $null }
+		[pscustomobject]@{ Cle = $_[0]; Valeur = $_[1]; Tip = $tip }
+	})
 	$ui.SessionVide.Visibility = 'Collapsed'
 }
 
