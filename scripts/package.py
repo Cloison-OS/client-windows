@@ -43,7 +43,7 @@ NS = uuid.UUID("0c7e2f3a-9b1d-4e8f-a6c5-d4b3a2f1e0c9")
 BINARIES = ["charon-svc.exe", "swanctl.exe", "libcrypto-3-x64.dll", "wintun.dll",
             "cloison-ikev2-tcpd.exe"]
 GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml",
-       "gui/assets/cloison-os-icone-256.png", "gui/assets/cloison-os-icone-32.png",
+       "gui/assets/cloison-os-icone-256.png",
        "gui/assets/cloison-os.ico"]
 TOOLS = ["tools/Import-CloisonProfile.ps1", "tools/Remove-CloisonProfile.ps1"]
 ZIP_ONLY = ["tools/Install-CloisonOS.ps1", "tools/Uninstall-CloisonOS.ps1"]

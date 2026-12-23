@@ -83,7 +83,26 @@ $assets = Join-Path $PSScriptRoot 'assets'
 $shield = New-Object System.Windows.Media.Imaging.BitmapImage ([Uri](Join-Path $assets 'cloison-os-icone-256.png'))
 $ui.LogoIcone.Source = $shield
 $ui.Bouclier.Source = $shield
-$window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $assets 'cloison-os.ico'))
+# Petites tailles (barre des tâches, zone de notification) : bouclier seul, recadré dans l'icône
+# détaillée, sans les arcs (variante « petite taille » validée par le porteur le 2026-12-23) ;
+# centré sans déformation dans un carré transparent. Le logo complet reste pour le raccourci.
+$shieldSource = [System.Drawing.Image]::FromFile((Join-Path $assets 'cloison-os-icone-256.png'))
+$shieldRect = New-Object System.Drawing.Rectangle 30, 16, 196, 224
+function New-ShieldBitmap([int]$Size) {
+	$bmp = New-Object System.Drawing.Bitmap $Size, $Size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+	$g = [System.Drawing.Graphics]::FromImage($bmp)
+	$g.Clear([System.Drawing.Color]::Transparent)
+	$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
+	$w = [int][Math]::Round($Size * $shieldRect.Width / $shieldRect.Height)
+	$g.DrawImage($shieldSource, (New-Object System.Drawing.Rectangle ([int](($Size - $w) / 2)), 0, $w, $Size), $shieldRect, [System.Drawing.GraphicsUnit]::Pixel)
+	$g.Dispose()
+	$bmp
+}
+# Icône de la fenêtre (et de la barre des tâches) : bouclier en 64 px, converti pour WPF.
+$iconStream = New-Object System.IO.MemoryStream
+(New-ShieldBitmap 64).Save($iconStream, [System.Drawing.Imaging.ImageFormat]::Png)
+$iconStream.Position = 0
+$window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create($iconStream, 'None', 'OnLoad')
 
 # --- Thèmes --------------------------------------------------------------------------------
 # Couleurs de la marque (docs/brand) : marine #0A1C40, bleu #1746B8, rouge #E3051B.
@@ -693,20 +712,16 @@ function Set-Setting([string]$Key, $Value) {
 }
 
 # --- Zone de notification ------------------------------------------------------------------
-# Icône CloisonOS simplifiée (kit de marque : 48 px et moins) et pastille de couleur selon
+# Bouclier seul (variante petite taille, voir New-ShieldBitmap) et pastille de couleur selon
 # l'état ; quatre icônes créées une fois, à la taille des petites icônes de Windows, sur un
 # fond explicitement transparent (sinon les pixels non dessinés sont quelconques).
-Add-Type -AssemblyName System.Drawing
-$trayPng = [System.Drawing.Image]::FromFile((Join-Path $assets 'cloison-os-icone-32.png'))
 function New-StateIcon([string]$Color) {
 	$size = [Math]::Max(16, [System.Windows.Forms.SystemInformation]::SmallIconSize.Width)
-	$bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+	$bmp = New-ShieldBitmap $size
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
-	$g.Clear([System.Drawing.Color]::Transparent)
-	$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
-	$g.DrawImage($trayPng, 0, 0, $size, $size)
+	$g.SmoothingMode = 'AntiAlias'
 	if ($Color) {
-		$d = [int]($size * 0.5); $o = $size - $d; $b = [Math]::Max(1, [int]($d * 0.18))
+		$d = [int][Math]::Round($size * 0.34); $o = $size - $d; $b = [Math]::Max(1, [int]($d * 0.18))
 		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), $o, $o, $d, $d)
 		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), $o + $b, $o + $b, $d - 2 * $b, $d - 2 * $b)
 	}
