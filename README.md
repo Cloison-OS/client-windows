@@ -181,6 +181,18 @@ Deux constructions dans deux chemins différents donnent les mêmes binaires et 
 - Sans lui, le CHILD_SA d'un profil nomade échoue (« no acceptable traffic selectors »).
 - Les attributs DNS reçus (`INTERNAL_IP4_DNS`, domaine) ne sont pas encore appliqués.
 
+**DNS du tunnel sous Windows** (correctif `0004-windows-dns`, #12) : strongSwan pour Windows ignorait les serveurs DNS et les domaines envoyés par la passerelle (« handling INTERNAL_IP4_DNS attribute failed »). Le service les applique désormais lui-même :
+- **serveurs DNS** sur l'interface du tunnel (`ipsec0`, réglable par `charon.plugins.kernel-iph.dns_interface`) ;
+- **suffixe de connexion** : le premier domaine reçu ;
+- **une règle NRPT par domaine** (`CloisonOS-<n>`) : seuls ces domaines passent par le DNS du tunnel, c'est le **DNS partagé**. Le reste suit le DNS habituel du poste.
+
+Tout est retiré à la déconnexion, et les règles restées d'un arrêt brutal sont retirées au démarrage du service. Le résumé de l'interface montre l'étape « DNS appliqué ». Windows 10 2004 ou ultérieur est nécessaire (`SetInterfaceDnsSettings`).
+
+Essai dans la VM du banc :
+- pendant le tunnel, `icmp.cloison.internal` se résout sans serveur explicite (sonde `203.0.113.254`, ping 2 à 6 ms) ;
+- les noms d'Internet se résolvent toujours ;
+- après la déconnexion, il ne reste ni règle, ni DNS sur l'interface.
+
 ## Limites connues
 
 Cette section aide à distinguer un vrai défaut de ce qui est voulu, natif ou indépendant de CloisonOS. Elle servira de base à la page « Base de connaissances » du site.
@@ -207,7 +219,7 @@ Cette section aide à distinguer un vrai défaut de ce qui est voulu, natif ou i
 - **Authentification par certificat** pour cette version. La méthode cible est encore à décider (ADR-0033).
 
 ### Fonctionnement sous Windows
-- **DNS du tunnel non appliqué** (défaut connu, #12). Les serveurs DNS et le domaine envoyés par la passerelle sont ignorés : strongSwan pour Windows ne sait pas les appliquer.
+- **DNS du tunnel en mode partagé seulement** (voulu, pour l'instant). Seuls les domaines envoyés par la passerelle passent par le DNS du tunnel, grâce aux règles NRPT. Le mode « tout le DNS par le tunnel » viendra avec le tunnel complet.
 - **Mode UDP et service IKE de Windows** (natif). Le service Windows IKEEXT peut occuper les ports UDP 500 et 4500, dont charon a besoin en mode UDP : il faut alors arrêter IKEEXT, ou préférer le mode TCP. Le mode TCP n'est pas concerné : le relais local écoute sur `127.0.0.1:14500`.
 - **Politique d'exécution PowerShell** (natif). Windows 11 bloque par défaut les scripts non signés (`Restricted`). L'import de profil se lance donc avec `-ExecutionPolicy RemoteSigned`.
 - **Interface de phase zéro** (voulu). Elle est écrite en PowerShell et WPF en attendant l'interface compilée de la v1 (ADR-0033).

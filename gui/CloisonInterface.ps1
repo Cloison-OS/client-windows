@@ -140,8 +140,9 @@ $maxLogLines = 800
 $settingsPath = Join-Path $env:APPDATA 'CloisonOS\interface.json'
 $settings = Read-CloisonSettings -Path $settingsPath
 
-# Étapes du résumé, dans l'ordre. Le DNS s'y ajoutera avec client-windows#12.
-$stepLabels = [ordered]@{ gateway = 'Passerelle jointe'; auth = 'Authentification'; address = 'Adresse attribuée'; tunnel = 'Tunnel établi' }
+# Étapes du résumé, dans l'ordre. Le DNS est appliqué par le service (correctif 0004,
+# client-windows#12), pendant l'établissement, avant la fin du tunnel.
+$stepLabels = [ordered]@{ gateway = 'Passerelle jointe'; auth = 'Authentification'; address = 'Adresse attribuée'; dns = 'DNS appliqué'; tunnel = 'Tunnel établi' }
 $glyphs = @{ done = [string][char]0xE73E; running = [string][char]0xE895; wait = [string][char]0xEA3A; failed = [string][char]0xE711 }
 foreach ($k in $stepLabels.Keys) { $state.Progress[$k] = @{ Status = 'wait'; Detail = '' } }
 

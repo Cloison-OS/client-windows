@@ -390,7 +390,7 @@ function Get-ConnectionEvent {
 	<#
 	Étape de connexion signalée par une ligne de « swanctl --initiate » ou du relais TCP, pour le
 	résumé de l'interface. Renvoie $null, ou un objet { Step ; Status ; Detail } :
-	Step = gateway | auth | address | tunnel ; Status = done | running | failed ;
+	Step = gateway | auth | address | tunnel | dns ; Status = done | running | failed ;
 	Proposal = suite négociée (Detail vide) pour les lignes « selected proposal ».
 	#>
 	param([string]$Line)
@@ -411,6 +411,9 @@ function Get-ConnectionEvent {
 		'CHILD_SA \S+ established with SPIs' { return & $ev 'tunnel' 'done' '' }
 		'establishing CHILD_SA .* failed|TS_UNACCEPTABLE|NO_PROPOSAL_CHOSEN|INVALID_SYNTAX' { return & $ev 'tunnel' 'failed' 'tunnel refusé par la passerelle' }
 		'giving up after \d+ retransmits|initiate failed' { return & $ev 'gateway' 'failed' 'passerelle injoignable' }
+		# Correctif 0004 (client-windows#12) : DNS du tunnel appliqué par le service.
+		'DNS of the tunnel: servers \S+, domains (\S+)' { return & $ev 'dns' 'done' ($Matches[1] -replace ',', ', ' -replace '^none$', 'serveur seul') }
+		'setting DNS of the tunnel interface failed|adding NRPT rule .* failed|tunnel interface .* not found, DNS not set' { return & $ev 'dns' 'failed' 'DNS non appliqué (voir le journal)' }
 	}
 	$null
 }
