@@ -72,7 +72,7 @@ $window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader
 $ui = @{}
 foreach ($n in 'LogoIcone', 'NomProduit', 'VersionTexte', 'NavConnexion', 'NavDetails', 'NavParametres', 'NavAPropos',
 	'PageConnexion', 'PageDetails', 'PageParametres', 'PageAPropos', 'Anneau', 'Bouclier', 'EtatTitre', 'EtatSous',
-	'ProfileList', 'ActionButton', 'StepList', 'SessionVide', 'SessionList', 'ProfileDetail', 'LogBox',
+	'ProfileList', 'ImportButton', 'RemoveButton', 'ActionButton', 'StepList', 'SessionVide', 'SessionList', 'ProfileDetail', 'LogBox',
 	'ThemeSystem', 'ThemeLight', 'ThemeDark', 'CloseTray', 'CloseQuit', 'NotifyCheck', 'TrayPinCheck', 'JournalEssential', 'JournalFull',
 	'AboutTitle', 'ComponentList', 'SourcesButton') {
 	$ui[$n] = $window.FindName($n)
@@ -278,7 +278,7 @@ function Update-StateVisual {
 		default {
 			$color = 'Discret'; $halo = 'Champ'; Set-Ring 0
 			$ui.EtatTitre.Text = 'Non connecté'
-			$ui.EtatSous.Text = if ($null -eq $ui.ProfileList.SelectedItem) { 'Aucun profil importé.' } else { 'Choisissez un profil, puis connectez-vous.' }
+			$ui.EtatSous.Text = if ($null -eq $ui.ProfileList.SelectedItem) { 'Aucun profil : importez-en un avec le bouton +.' } else { 'Choisissez un profil, puis connectez-vous.' }
 			$ui.ActionButton.Content = 'Se connecter'
 			$ui.ActionButton.Background = $res['Accent']; $ui.ActionButton.Foreground = $res['SurAccent']; $ui.ActionButton.BorderBrush = $res['Accent']
 			if ($state.Spinning) { $rotation.Stop($window); $state.Spinning = $false }
@@ -296,7 +296,7 @@ function Set-State([string]$New) {
 	Update-TrayIcon
 	Update-Buttons
 	if ($settings.notifications -and $old -ne $New) {
-		if ($New -eq 'Connected') { $notify.ShowBalloonTip(4000, 'CloisonOS VPN : protégé', "Tunnel établi ($($ui.ProfileList.SelectedItem.Name)).", 'Info') }
+		if ($New -eq 'Connected') { $notify.ShowBalloonTip(4000, 'CloisonOS VPN : protégé', "Tunnel établi ($($ui.ProfileList.SelectedItem.Label)).", 'Info') }
 		elseif ($New -eq 'Disconnected' -and $old -eq 'Connected') { $notify.ShowBalloonTip(4000, 'CloisonOS VPN', 'Déconnecté.', 'Info') }
 		elseif ($New -eq 'Error') { $notify.ShowBalloonTip(5000, 'CloisonOS VPN : échec', 'La connexion a échoué. Détails dans « Détails et journal ».', 'Warning') }
 	}
@@ -310,6 +310,8 @@ function Update-Buttons {
 		default { $hasProfile -and -not $state.Busy }
 	}
 	$ui.ProfileList.IsEnabled = -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
+	$ui.ImportButton.IsEnabled = -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
+	$ui.RemoveButton.IsEnabled = $hasProfile -and -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
 	$menuConnect.Enabled = $hasProfile -and -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
 	$menuDisconnect.Enabled = $state.Current -in 'Connected', 'Connecting'
 }
@@ -355,9 +357,101 @@ function Get-Profiles {
 
 function Show-ProfileDetail {
 	$p = $ui.ProfileList.SelectedItem
-	if ($null -eq $p) { $ui.ProfileDetail.Text = 'Aucun profil importé (tools\Import-CloisonProfile.ps1, en administrateur).'; return }
+	if ($null -eq $p) { $ui.ProfileDetail.Text = 'Aucun profil importé : bouton + à côté du choix du profil (droits d''administrateur).'; return }
 	$t = if ($p.Transport -eq 'tcp') { "TCP, port $($p.TcpPort), par le relais local" } else { 'UDP' }
-	$ui.ProfileDetail.Text = "Profil $($p.Name) : passerelle $($p.Gateway) ; transport $t ; réseaux : $($p.RemoteTs -join ', ')."
+	$ui.ProfileDetail.Text = "Profil $($p.Label) ($($p.Name)) : passerelle $($p.Gateway) ; transport $t ; réseaux : $($p.RemoteTs -join ', ')."
+}
+
+function Update-Profiles([string]$Select) {
+	$script:profiles = Get-Profiles
+	$ui.ProfileList.ItemsSource = $script:profiles
+	$i = -1
+	for ($k = 0; $k -lt $script:profiles.Count; $k++) { if ($script:profiles[$k].Name -ceq $Select) { $i = $k } }
+	if ($i -lt 0 -and $script:profiles.Count -gt 0) { $i = 0 }
+	$ui.ProfileList.SelectedIndex = $i
+	Show-ProfileDetail
+	Update-StateVisual
+	Update-Buttons
+}
+
+# --- Import et suppression de profils (outils lancés avec élévation) ----------------------
+function Show-Message([string]$Text, [string]$Icon = 'Information') {
+	[void][System.Windows.MessageBox]::Show($window, $Text, 'CloisonOS VPN', 'OK', $Icon)
+}
+
+function Invoke-ElevatedTool([string]$Tool, [string[]]$ToolArgs) {
+	<#
+	Lance un outil de tools\ avec élévation (invite UAC), sans console (conhost --headless).
+	L'outil écrit son résultat (« OK : … » ou « ERREUR : … ») dans un fichier temporaire de
+	l'utilisateur. Arguments : chemins choisis par l'utilisateur et noms validés ; un guillemet
+	(impossible dans un nom de fichier Windows) ou une barre oblique inverse finale, qui
+	casseraient la ligne de commande, sont refusés.
+	#>
+	$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+	$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+	$result = Join-Path ([System.IO.Path]::GetTempPath()) ('cloison-' + [guid]::NewGuid().ToString() + '.txt')
+	$all = @('--headless', $ps, '-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', (Join-Path $paths.Root "tools\$Tool")) + $ToolArgs + @('-ResultFile', $result)
+	foreach ($a in $all) {
+		if ($a -match '"' -or $a.EndsWith('\')) { return @{ Ok = $false; Message = "argument refusé : $a" } }
+	}
+	$line = ($all | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+	try {
+		$proc = Start-Process -FilePath $conhost -ArgumentList $line -Verb RunAs -Wait -PassThru
+	} catch {
+		return @{ Ok = $false; Message = 'Opération annulée : élévation refusée.' }
+	}
+	$msg = "aucun résultat (code $($proc.ExitCode))"
+	if (Test-Path -LiteralPath $result) {
+		$msg = [System.IO.File]::ReadAllText($result, [System.Text.Encoding]::UTF8)
+		Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue
+	}
+	@{ Ok = $msg.StartsWith('OK'); Message = ($msg -replace '^(OK|ERREUR) : ', '') }
+}
+
+function Select-File([string]$Title, [string]$Filter, [string]$Directory) {
+	$d = New-Object Microsoft.Win32.OpenFileDialog
+	$d.Title = $Title; $d.Filter = $Filter
+	if ($Directory) { $d.InitialDirectory = $Directory }
+	if ($d.ShowDialog($window)) { return $d.FileName }
+	$null
+}
+
+function Import-ProfileFromUi {
+	$file = Select-File 'Profil CloisonOS : choisir profile.json' 'Profil CloisonOS (profile.json)|profile.json'
+	if (-not $file) { return }
+	$dir = Split-Path -Parent $file
+	try { $prof = Read-CloisonProfile $dir } catch { Show-Message "Profil refusé : $($_.Exception.Message)" 'Warning'; return }
+	# Certificat et clé du poste : pris dans le dossier du profil s'ils y sont seuls, sinon demandés.
+	$certs = @(Get-ChildItem -LiteralPath $dir -File | Where-Object { $_.Extension -in '.crt', '.pem', '.der' -and $_.Name -ne $prof.Ca })
+	$keys = @(Get-ChildItem -LiteralPath $dir -File -Filter '*.key')
+	$cert = if ($certs.Count -eq 1) { $certs[0].FullName } else { Select-File 'Certificat du poste' 'Certificat (*.crt, *.pem, *.der)|*.crt;*.pem;*.der' $dir }
+	if (-not $cert) { return }
+	$key = if ($keys.Count -eq 1) { $keys[0].FullName } else { Select-File 'Clé privée du poste' 'Clé privée (*.key, *.pem)|*.key;*.pem' $dir }
+	if (-not $key) { return }
+	$toolArgs = @('-Source', $dir, '-Certificate', $cert, '-Key', $key, '-User', [System.Security.Principal.WindowsIdentity]::GetCurrent().Name)
+	if (@($script:profiles | Where-Object { $_.Name -ceq $prof.Name }).Count -gt 0) {
+		$r = [System.Windows.MessageBox]::Show($window, "Le profil « $($prof.Label) » existe déjà. Le remplacer ?", 'CloisonOS VPN', 'YesNo', 'Question')
+		if ($r -ne 'Yes') { return }
+		$toolArgs += '-Force'
+	}
+	Add-Log "Import du profil $($prof.Name) (élévation demandée)."
+	$res = Invoke-ElevatedTool 'Import-CloisonProfile.ps1' $toolArgs
+	Add-Log "Import : $($res.Message)"
+	if ($res.Ok) { Update-Profiles $prof.Name; Show-Message "Profil « $($prof.Label) » importé." }
+	else { Show-Message "Import impossible : $($res.Message)" 'Warning' }
+}
+
+function Remove-ProfileFromUi {
+	$p = $ui.ProfileList.SelectedItem
+	if ($null -eq $p) { return }
+	if ($state.Current -in 'Connected', 'Connecting') { Show-Message 'Déconnectez-vous avant de supprimer ce profil.' 'Warning'; return }
+	$r = [System.Windows.MessageBox]::Show($window, "Supprimer le profil « $($p.Label) » et sa clé ?", 'CloisonOS VPN', 'YesNo', 'Warning')
+	if ($r -ne 'Yes') { return }
+	Add-Log "Suppression du profil $($p.Name) (élévation demandée)."
+	$res = Invoke-ElevatedTool 'Remove-CloisonProfile.ps1' @('-Name', $p.Name)
+	Add-Log "Suppression : $($res.Message)"
+	if ($res.Ok) { Update-Profiles ''; Show-Message "Profil « $($p.Label) » supprimé." }
+	else { Show-Message "Suppression impossible : $($res.Message)" 'Warning' }
 }
 
 # --- Connexion et déconnexion --------------------------------------------------------------
@@ -663,6 +757,8 @@ $menuQuit.add_Click({ Exit-Interface })
 
 # --- Événements de la fenêtre --------------------------------------------------------------
 $ui.ActionButton.add_Click({ Invoke-Action })
+$ui.ImportButton.add_Click({ Import-ProfileFromUi })
+$ui.RemoveButton.add_Click({ Remove-ProfileFromUi })
 $ui.ProfileList.add_SelectionChanged({ Show-ProfileDetail; Reset-Progress; Set-State 'Disconnected' })
 $ui.NavConnexion.add_Checked({ Show-Page 'PageConnexion' })
 $ui.NavDetails.add_Checked({ Show-Page 'PageDetails' })
@@ -717,13 +813,10 @@ $timer.add_Tick({
 Set-Theme
 Show-Settings
 try { $ui.VersionTexte.Text = 'Version ' + (Read-CloisonComponents -Directory $paths.Licenses).Version } catch { $ui.VersionTexte.Text = '' }
-$profiles = Get-Profiles
-$ui.ProfileList.ItemsSource = $profiles
-if ($profiles.Count -gt 0) { $ui.ProfileList.SelectedIndex = 0 }
-Show-ProfileDetail
+Update-Profiles ''
 Reset-Progress
 Set-State 'Disconnected'
-Add-Log "Interface démarrée ; $($profiles.Count) profil(s)."
+Add-Log "Interface démarrée ; $($script:profiles.Count) profil(s)."
 Update-LogStream
 $timer.Start()
 

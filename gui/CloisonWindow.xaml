@@ -118,6 +118,34 @@
             </Setter>
         </Style>
 
+        <!-- Bouton icône carré (import, suppression de profil). -->
+        <Style x:Key="BoutonIcone" TargetType="Button">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="FontFamily" Value="{StaticResource Icones}"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Fond" CornerRadius="8" BorderThickness="1" Background="{DynamicResource Champ}"
+                                BorderBrush="{DynamicResource Bord}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="{DynamicResource Survol}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Fond" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Choix (thème, fermeture, journal) : boutons radio en pastilles. -->
         <Style x:Key="Pastille" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
@@ -267,13 +295,26 @@
                                    FontFamily="Segoe UI Variable Display, Segoe UI"/>
                         <TextBlock x:Name="EtatSous" HorizontalAlignment="Center" Margin="0,4,0,0" TextAlignment="Center"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Discret}"/>
-                        <ComboBox x:Name="ProfileList" Style="{StaticResource ChoixProfil}" Margin="12,22,12,0" Height="38"
-                                  AutomationProperties.Name="Profil de connexion">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate><TextBlock Text="{Binding Name}" Foreground="{DynamicResource Texte}"
-                                                         TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
+                        <Grid Margin="12,22,12,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="ProfileList" Style="{StaticResource ChoixProfil}" Height="38"
+                                      AutomationProperties.Name="Profil de connexion">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Label}" Foreground="{DynamicResource Texte}"
+                                                             TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/></DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button x:Name="ImportButton" Grid.Column="1" Style="{StaticResource BoutonIcone}" Margin="6,0,0,0"
+                                    Content="&#xE710;" ToolTip="Importer un profil (droits d'administrateur)"
+                                    AutomationProperties.Name="Importer un profil"/>
+                            <Button x:Name="RemoveButton" Grid.Column="2" Style="{StaticResource BoutonIcone}" Margin="6,0,0,0"
+                                    Content="&#xE74D;" ToolTip="Supprimer ce profil (droits d'administrateur)"
+                                    AutomationProperties.Name="Supprimer ce profil"/>
+                        </Grid>
                         <Button x:Name="ActionButton" Style="{StaticResource BoutonPrincipal}" Margin="40,14,40,0"
                                 AutomationProperties.Name="Se connecter ou se déconnecter"/>
                     </StackPanel>

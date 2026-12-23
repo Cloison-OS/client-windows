@@ -133,6 +133,16 @@ try {
 	Remove-Item -LiteralPath (Join-Path $m 'MANIFEST.sha256')
 	Check 'manifeste : absent' { (Test-CloisonManifest -Directory $m) -contains 'MANIFEST.sha256 absent' }
 
+	# --- Nom affiché du profil ---
+	$pl = New-Profile '{"name":"scw-client","label":"scaleway.clientname.internal","gateway":"vpn.example.org","transport":"tcp","ca":"ca.crt"}'
+	Check 'profil : nom affiché lu' { $p = Read-CloisonProfile $pl; $p.Name -eq 'scw-client' -and $p.Label -eq 'scaleway.clientname.internal' }
+	$pl = New-Profile '{"name":"scw-client","gateway":"vpn.example.org","transport":"tcp","ca":"ca.crt"}'
+	Check 'profil : nom affiché par défaut' { (Read-CloisonProfile $pl).Label -eq 'scw-client' }
+	$pl = New-Profile ('{"name":"scw-client","label":"' + ('x' * 65) + '","gateway":"vpn.example.org","transport":"tcp","ca":"ca.crt"}')
+	Check 'profil : nom affiché trop long refusé' { Throws { Read-CloisonProfile $pl } 'label' }
+	$pl = New-Profile '{"name":"scw-client","label":"a\u0007b","gateway":"vpn.example.org","transport":"tcp","ca":"ca.crt"}'
+	Check 'profil : caractère de contrôle refusé' { Throws { Read-CloisonProfile $pl } 'label' }
+
 	# --- Composants et licences ---
 	$lic = Join-Path $tmp 'licenses'
 	New-Item -ItemType Directory -Path $lic | Out-Null

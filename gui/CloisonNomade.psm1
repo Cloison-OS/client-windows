@@ -19,7 +19,7 @@ $script:DefaultTcpPort = 443
 $script:IkeProposals = 'aes256gcm16-prfsha512-ecp384, aes256gcm16-prfsha384-ecp384'
 $script:EspProposals = 'aes256gcm16-ecp384'
 
-$script:ProfileKeys = @('name', 'gateway', 'gateway_id', 'transport', 'tcp_port', 'ca', 'remote_ts')
+$script:ProfileKeys = @('name', 'label', 'gateway', 'gateway_id', 'transport', 'tcp_port', 'ca', 'remote_ts')
 
 function Get-CloisonPaths {
 	<# Chemins de l'application, déduits de l'emplacement du module (jamais du PATH). #>
@@ -104,6 +104,16 @@ function Read-CloisonProfile {
 		$tcpPort = $script:DefaultTcpPort
 	}
 
+	# Nom affiché, facultatif et libre (ex. « scaleway.clientname.internal ») ; « name » reste
+	# l'identifiant technique (nom de connexion swanctl et de dossier).
+	$label = $json.name
+	if ($keys -ccontains 'label') {
+		if ($json.label -isnot [string] -or $json.label.Trim().Length -lt 1 -or $json.label.Length -gt 64 -or $json.label -match '[\p{C}]') {
+			throw 'profile.json : « label » invalide (1 à 64 caractères, sans caractère de contrôle)'
+		}
+		$label = $json.label.Trim()
+	}
+
 	if ($json.ca -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(crt|pem|der)$') {
 		throw 'profile.json : « ca » doit être un nom de fichier de certificat (.crt, .pem ou .der), sans chemin'
 	}
@@ -119,6 +129,7 @@ function Read-CloisonProfile {
 
 	[pscustomobject]@{
 		Name      = $json.name
+		Label     = $label
 		Gateway   = $json.gateway
 		GatewayId = $gatewayId
 		Transport = $json.transport

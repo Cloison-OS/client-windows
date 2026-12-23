@@ -13,7 +13,9 @@
 #
 # Usage :
 #   powershell.exe -NoProfile -File Import-CloisonProfile.ps1 -Source <dossier du profil> `
-#       -Certificate <poste.crt> -Key <poste.key> -User <DOMAINE\compte>
+#       -Certificate <poste.crt> -Key <poste.key> -User <DOMAINE\compte> [-Force] [-ResultFile <fichier>]
+# -ResultFile : résultat écrit dans ce fichier (« OK : … » ou « ERREUR : … ») ; l'interface, qui
+# lance l'outil avec élévation et sans console, le lit pour l'afficher.
 
 #Requires -RunAsAdministrator
 [CmdletBinding()]
@@ -22,11 +24,17 @@ param(
 	[Parameter(Mandatory)][string]$Certificate,
 	[Parameter(Mandatory)][string]$Key,
 	[Parameter(Mandatory)][string]$User,
-	[switch]$Force
+	[switch]$Force,
+	[string]$ResultFile
 )
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
+trap {
+	if ($ResultFile) { [System.IO.File]::WriteAllText($ResultFile, "ERREUR : $($_.Exception.Message)", (New-Object System.Text.UTF8Encoding($false))) }
+	Write-Error $_ -ErrorAction Continue
+	exit 1
+}
 Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'gui\CloisonNomade.psm1') -Force
 
 $prof = Read-CloisonProfile (Resolve-Path -LiteralPath $Source).ProviderPath
@@ -77,4 +85,6 @@ $conf = ConvertTo-SwanctlConf -Prof $prof -Certificate $certName
 [System.IO.File]::WriteAllText((Join-Path $dest 'swanctl.conf'), $conf, (New-Object System.Text.UTF8Encoding($false)))
 
 if (-not (Test-AdminOnlyWrite $dest)) { throw "contrôle des droits en échec sur $dest" }
-Write-Output "Profil $($prof.Name) importé dans $dest (transport $($prof.Transport))."
+$msg = "Profil $($prof.Name) importé dans $dest (transport $($prof.Transport))."
+if ($ResultFile) { [System.IO.File]::WriteAllText($ResultFile, "OK : $msg", (New-Object System.Text.UTF8Encoding($false))) }
+Write-Output $msg
