@@ -1,55 +1,503 @@
 <!-- SPDX-License-Identifier: BSD-2-Clause -->
-<!-- Fenêtre principale de l'interface de phase zéro (ADR-0033, client-windows#4). -->
+<!-- Fenêtre de l'interface de phase zéro (ADR-0033, client-windows#4) : navigation à gauche,
+     pages Connexion, Détails et journal, Paramètres, À propos et licences. Les couleurs sont
+     des ressources (thème clair ou sombre) posées par CloisonInterface.ps1. -->
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="CloisonOS : accès nomade"
-        Width="560" Height="460" MinWidth="460" MinHeight="360"
+        Title="CloisonOS VPN"
+        Width="940" Height="620" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI" FontSize="13">
-    <Grid Margin="14">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        Background="{DynamicResource Fond}" Foreground="{DynamicResource Texte}">
+    <Window.Resources>
+        <FontFamily x:Key="Icones">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-        <Grid Grid.Row="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="Profil" VerticalAlignment="Center" Margin="0,0,10,0"/>
-            <ComboBox x:Name="ProfileList" Grid.Column="1" DisplayMemberPath="Name"
-                      AutomationProperties.Name="Profil de connexion"/>
-            <Button x:Name="AboutButton" Grid.Column="2" Content="À propos et licences" Margin="8,0,0,0"
-                    Padding="10,4"/>
+        <Style x:Key="Carte" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Carte}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Bord}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="18"/>
+        </Style>
+
+        <Style x:Key="TitreCarte" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+        </Style>
+
+        <Style x:Key="TitrePage" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI"/>
+            <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+        </Style>
+
+        <!-- Navigation : boutons radio présentés comme les entrées des Paramètres de Windows 11. -->
+        <Style x:Key="Nav" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Fond" CornerRadius="8" Padding="12,9" Background="Transparent">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="Icone" Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icones}"
+                                           FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource Discret}"/>
+                                <ContentPresenter Margin="12,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="{DynamicResource Survol}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="{DynamicResource NavActif}"/>
+                                <Setter TargetName="Icone" Property="Foreground" Value="{DynamicResource Accent}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Bouton principal arrondi (couleurs posées selon l'état). -->
+        <Style x:Key="BoutonPrincipal" TargetType="Button">
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Fond" CornerRadius="22" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fond" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Fond" Property="Opacity" Value="0.75"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Fond" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Bouton secondaire. -->
+        <Style x:Key="BoutonSecondaire" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+            <Setter Property="Background" Value="{DynamicResource Champ}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Bord}"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Fond" CornerRadius="8" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="{DynamicResource Survol}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Bouton icône carré (import, suppression de profil). -->
+        <Style x:Key="BoutonIcone" TargetType="Button">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="FontFamily" Value="{StaticResource Icones}"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Fond" CornerRadius="8" BorderThickness="1" Background="{DynamicResource Champ}"
+                                BorderBrush="{DynamicResource Bord}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="{DynamicResource Survol}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Fond" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Choix (thème, fermeture, journal) : boutons radio en pastilles. -->
+        <Style x:Key="Pastille" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Fond" CornerRadius="16" Padding="14,6" BorderThickness="1"
+                                Background="{DynamicResource Champ}" BorderBrush="{DynamicResource Bord}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Fond" Property="Background" Value="{DynamicResource NavActif}"/>
+                                <Setter TargetName="Fond" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Liste déroulante des profils, aux couleurs du thème. -->
+        <Style x:Key="ChoixProfil" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="Bascule" Focusable="False" Cursor="Hand"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border CornerRadius="8" Padding="12,8" BorderThickness="1"
+                                                Background="{DynamicResource Champ}" BorderBrush="{DynamicResource Bord}">
+                                            <DockPanel>
+                                                <TextBlock Text="&#xE70D;" DockPanel.Dock="Right" FontFamily="{StaticResource Icones}" FontSize="11"
+                                                           Foreground="{DynamicResource Discret}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="&#xE774;" FontFamily="{StaticResource Icones}" FontSize="14"
+                                                           Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </Border>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Margin="38,0,28,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+                            <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
+                                   Focusable="False" PopupAnimation="Fade">
+                                <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        Margin="0,4,0,0" CornerRadius="8" Padding="4" BorderThickness="1"
+                                        Background="{DynamicResource Carte}" BorderBrush="{DynamicResource Bord}">
+                                    <ScrollViewer MaxHeight="220"><ItemsPresenter/></ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="Fond" CornerRadius="6" Padding="10,7" Background="Transparent">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="Fond" Property="Background" Value="{DynamicResource Survol}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Anneau tournant pendant la connexion. -->
+        <Storyboard x:Key="Rotation" RepeatBehavior="Forever">
+            <DoubleAnimation Storyboard.TargetName="AnneauRotation" Storyboard.TargetProperty="Angle"
+                             From="0" To="360" Duration="0:0:1.4"/>
+        </Storyboard>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="236"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Navigation -->
+        <Border Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Bord}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="14,18,14,14">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,26">
+                    <Image x:Name="LogoIcone" Width="42" Height="42"/>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="NomProduit" Text="CloisonOS VPN" FontSize="19" FontWeight="Bold"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                        <TextBlock Text="Accès nomade" FontSize="11.5" FontStyle="Italic" Foreground="{DynamicResource Discret}"/>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <RadioButton x:Name="NavConnexion" Style="{StaticResource Nav}" Tag="&#xE72E;" GroupName="Nav" IsChecked="True" Content="Connexion"/>
+                    <RadioButton x:Name="NavDetails" Style="{StaticResource Nav}" Tag="&#xE9D9;" GroupName="Nav" Content="Détails et journal"/>
+                    <RadioButton x:Name="NavParametres" Style="{StaticResource Nav}" Tag="&#xE713;" GroupName="Nav" Content="Paramètres"/>
+                    <RadioButton x:Name="NavAPropos" Style="{StaticResource Nav}" Tag="&#xE946;" GroupName="Nav" Content="À propos et licences"/>
+                </StackPanel>
+                <TextBlock x:Name="VersionTexte" DockPanel.Dock="Bottom" VerticalAlignment="Bottom" FontSize="11"
+                           Foreground="{DynamicResource Discret}" Margin="4,0,0,0"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Page Connexion -->
+        <Grid x:Name="PageConnexion" Grid.Column="1" Margin="26,22,26,22">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Connexion" Style="{StaticResource TitrePage}"/>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="300"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Style="{StaticResource Carte}">
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid Width="190" Height="190" HorizontalAlignment="Center">
+                            <Ellipse Stroke="{DynamicResource Piste}" StrokeThickness="10"/>
+                            <Path x:Name="Anneau" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Stroke="{DynamicResource EtatCouleur}" RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform><RotateTransform x:Name="AnneauRotation" Angle="0"/></Path.RenderTransform>
+                            </Path>
+                            <Ellipse Width="150" Height="150" Fill="{DynamicResource Halo}"/>
+                            <Image x:Name="Bouclier" Width="104" Height="104"/>
+                        </Grid>
+                        <TextBlock x:Name="EtatTitre" HorizontalAlignment="Center" Margin="0,18,0,0" FontSize="22"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource EtatCouleur}"
+                                   FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                        <TextBlock x:Name="EtatSous" HorizontalAlignment="Center" Margin="0,4,0,0" TextAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Discret}"/>
+                        <Grid Margin="12,22,12,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="ProfileList" Style="{StaticResource ChoixProfil}" Height="38"
+                                      AutomationProperties.Name="Profil de connexion">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Label}" Foreground="{DynamicResource Texte}"
+                                                             TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/></DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button x:Name="ImportButton" Grid.Column="1" Style="{StaticResource BoutonIcone}" Margin="6,0,0,0"
+                                    Content="&#xE710;" ToolTip="Importer un profil (droits d'administrateur)"
+                                    AutomationProperties.Name="Importer un profil"/>
+                            <Button x:Name="RemoveButton" Grid.Column="2" Style="{StaticResource BoutonIcone}" Margin="6,0,0,0"
+                                    Content="&#xE74D;" ToolTip="Supprimer ce profil (droits d'administrateur)"
+                                    AutomationProperties.Name="Supprimer ce profil"/>
+                        </Grid>
+                        <Button x:Name="ActionButton" Style="{StaticResource BoutonPrincipal}" Margin="40,14,40,0"
+                                AutomationProperties.Name="Se connecter ou se déconnecter"/>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="2">
+                    <Border Style="{StaticResource Carte}">
+                        <StackPanel>
+                            <TextBlock Text="Étapes" Style="{StaticResource TitreCarte}"/>
+                            <ItemsControl x:Name="StepList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="28"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Glyph}" Foreground="{Binding Couleur}" FontSize="16" Margin="0,2,0,0"
+                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Libelle}" FontWeight="{Binding Graisse}" Foreground="{DynamicResource Texte}"/>
+                                                <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Discret}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Carte}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Session" Style="{StaticResource TitreCarte}"/>
+                            <TextBlock x:Name="SessionVide" Text="Les informations apparaissent une fois connecté."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Discret}"/>
+                            <ItemsControl x:Name="SessionList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,3">
+                                            <TextBlock Text="{Binding Cle}" Width="90" Foreground="{DynamicResource Discret}"/>
+                                            <TextBlock Text="{Binding Valeur}" FontWeight="SemiBold" Foreground="{DynamicResource Texte}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
         </Grid>
 
-        <TextBlock x:Name="ProfileDetail" Grid.Row="1" Margin="0,8,0,0" Foreground="#555"
-                   TextWrapping="Wrap"/>
-
-        <Grid Grid.Row="2" Margin="0,12,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Ellipse x:Name="StateLight" Width="14" Height="14" Fill="Gray" VerticalAlignment="Center"/>
-            <TextBlock x:Name="StateText" Grid.Column="1" Margin="8,0,0,0" FontWeight="SemiBold"
-                       VerticalAlignment="Center" Text="Déconnecté"/>
-            <Button x:Name="ConnectButton" Grid.Column="2" Content="Connecter" MinWidth="110"
-                    Padding="10,4" Margin="0,0,8,0"/>
-            <Button x:Name="DisconnectButton" Grid.Column="3" Content="Déconnecter" MinWidth="110"
-                    Padding="10,4"/>
+        <!-- Page Détails et journal -->
+        <Grid x:Name="PageDetails" Grid.Column="1" Margin="26,22,26,22" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="Détails et journal" Style="{StaticResource TitrePage}"/>
+            <TextBlock x:Name="ProfileDetail" Grid.Row="1" Margin="0,0,0,12" TextWrapping="Wrap" Foreground="{DynamicResource Discret}"/>
+            <Border Grid.Row="2" Style="{StaticResource Carte}" Padding="6">
+                <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                         Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Texte}"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         TextWrapping="NoWrap" AutomationProperties.Name="Journal du service"/>
+            </Border>
         </Grid>
 
-        <GroupBox Grid.Row="3" Header="Journal">
-            <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
-                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                     TextWrapping="NoWrap" AutomationProperties.Name="Journal du service"/>
-        </GroupBox>
+        <!-- Page Paramètres -->
+        <ScrollViewer x:Name="PageParametres" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="26,22,26,22">
+                <TextBlock Text="Paramètres" Style="{StaticResource TitrePage}"/>
+                <Border Style="{StaticResource Carte}">
+                    <StackPanel>
+                        <TextBlock Text="Apparence" Style="{StaticResource TitreCarte}"/>
+                        <TextBlock Text="Thème de l'interface. « Système » suit le réglage de Windows." Foreground="{DynamicResource Discret}" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ThemeSystem" Style="{StaticResource Pastille}" GroupName="Theme" Content="Système"/>
+                            <RadioButton x:Name="ThemeLight" Style="{StaticResource Pastille}" GroupName="Theme" Content="Clair"/>
+                            <RadioButton x:Name="ThemeDark" Style="{StaticResource Pastille}" GroupName="Theme" Content="Sombre"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Carte}" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Fenêtre et notifications" Style="{StaticResource TitreCarte}"/>
+                        <TextBlock Text="Effet de la croix de la fenêtre." Foreground="{DynamicResource Discret}" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="CloseTray" Style="{StaticResource Pastille}" GroupName="Close" Content="Ranger dans la zone de notification"/>
+                            <RadioButton x:Name="CloseQuit" Style="{StaticResource Pastille}" GroupName="Close" Content="Quitter l'interface"/>
+                        </StackPanel>
+                        <CheckBox x:Name="NotifyCheck" Margin="0,14,0,0" Foreground="{DynamicResource Texte}"
+                                  Content="Notifier la connexion et la déconnexion"/>
+                        <CheckBox x:Name="TrayPinCheck" Margin="0,10,0,0" Foreground="{DynamicResource Texte}"
+                                  Content="Toujours afficher l'icône près de l'horloge (sinon, Windows 11 la range derrière la flèche ^)"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Carte}" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Journal" Style="{StaticResource TitreCarte}"/>
+                        <TextBlock Text="Lignes affichées dans « Détails et journal ». « Essentiel » garde les étapes IKE, la configuration et le réseau du poste ; « Complet » montre tout le journal du service."
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Discret}" Margin="0,0,0,10"/>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="JournalEssential" Style="{StaticResource Pastille}" GroupName="Journal" Content="Essentiel"/>
+                            <RadioButton x:Name="JournalFull" Style="{StaticResource Pastille}" GroupName="Journal" Content="Complet"/>
+                        </StackPanel>
+                        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Discret}"
+                                   Text="Le niveau du journal écrit par le service (fichier charon.log) relève de la configuration du poste et demande les droits d'administrateur : il sera réglable ici dans une version suivante."/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Page À propos et licences -->
+        <Grid x:Name="PageAPropos" Grid.Column="1" Margin="26,22,26,22" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Text="À propos et licences" Style="{StaticResource TitrePage}"/>
+            <TextBlock x:Name="AboutTitle" Grid.Row="1" FontSize="15" FontWeight="SemiBold"/>
+            <TextBlock Grid.Row="2" Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource Discret}"
+                       Text="Ce client réunit les composants ci-dessous, chacun sous sa licence. Les sources correspondantes de cette version, dont celles de strongSwan (GPLv2), sont publiées avec elle."/>
+            <!-- Accordéon : un composant déplié à la fois (sélection unique de la liste). -->
+            <ListBox x:Name="ComponentList" Grid.Row="3" Background="Transparent" BorderThickness="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Composants livrés">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Margin" Value="0,0,0,8"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Cadre" CornerRadius="10" BorderThickness="1" Background="{DynamicResource Carte}"
+                                            BorderBrush="{DynamicResource Bord}">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Cadre" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <DockPanel Margin="14,10" Cursor="Hand">
+                                <TextBlock x:Name="Chevron" DockPanel.Dock="Right" Text="&#xE70D;" FontSize="12" VerticalAlignment="Center"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource Discret}"/>
+                                <TextBlock DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" FontSize="11.5"
+                                           Foreground="{DynamicResource Discret}">
+                                    <Run Text="{Binding Version, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding License, Mode=OneWay}"/>
+                                </TextBlock>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Texte}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <Border x:Name="Volet" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Bord}">
+                                <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" Height="230" Margin="10,8,6,8"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="12" Background="Transparent" BorderThickness="0"
+                                         Foreground="{DynamicResource Texte}" VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
+                            </Border>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                <Setter TargetName="Volet" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Chevron" Property="Text" Value="&#xE70E;"/>
+                                <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource Accent}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <Button x:Name="SourcesButton" Grid.Row="4" Style="{StaticResource BoutonSecondaire}" HorizontalAlignment="Right"
+                    Margin="0,12,0,0" Content="Sources de cette version"/>
+        </Grid>
     </Grid>
 </Window>

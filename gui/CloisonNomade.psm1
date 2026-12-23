@@ -19,7 +19,7 @@ $script:DefaultTcpPort = 443
 $script:IkeProposals = 'aes256gcm16-prfsha512-ecp384, aes256gcm16-prfsha384-ecp384'
 $script:EspProposals = 'aes256gcm16-ecp384'
 
-$script:ProfileKeys = @('name', 'gateway', 'gateway_id', 'transport', 'tcp_port', 'ca', 'remote_ts')
+$script:ProfileKeys = @('name', 'label', 'gateway', 'gateway_id', 'transport', 'tcp_port', 'ca', 'remote_ts')
 
 function Get-CloisonPaths {
 	<# Chemins de l'application, déduits de l'emplacement du module (jamais du PATH). #>
@@ -104,6 +104,16 @@ function Read-CloisonProfile {
 		$tcpPort = $script:DefaultTcpPort
 	}
 
+	# Nom affiché, facultatif et libre (ex. « scaleway.clientname.internal ») ; « name » reste
+	# l'identifiant technique (nom de connexion swanctl et de dossier).
+	$label = $json.name
+	if ($keys -ccontains 'label') {
+		if ($json.label -isnot [string] -or $json.label.Trim().Length -lt 1 -or $json.label.Length -gt 64 -or $json.label -match '[\p{C}]') {
+			throw 'profile.json : « label » invalide (1 à 64 caractères, sans caractère de contrôle)'
+		}
+		$label = $json.label.Trim()
+	}
+
 	if ($json.ca -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(crt|pem|der)$') {
 		throw 'profile.json : « ca » doit être un nom de fichier de certificat (.crt, .pem ou .der), sans chemin'
 	}
@@ -119,6 +129,7 @@ function Read-CloisonProfile {
 
 	[pscustomobject]@{
 		Name      = $json.name
+		Label     = $label
 		Gateway   = $json.gateway
 		GatewayId = $gatewayId
 		Transport = $json.transport
@@ -362,7 +373,126 @@ function Read-CloisonComponents {
 	[pscustomobject]@{ Product = [string]$d.product; Version = [string]$d.version; Sources = [string]$d.sources; Components = @($list) }
 }
 
+function Format-CloisonProposal {
+	<# Suite négociée lisible : « AES_GCM_16_256/PRF_HMAC_SHA2_512/ECP_384 » → « AES-256-GCM, ECP-384 ». #>
+	param([string]$Proposal)
+	$parts = @()
+	if ($Proposal -match 'AES_GCM_16_(\d+)') { $parts += "AES-$($Matches[1])-GCM" }
+	elseif ($Proposal -match 'AES_CBC_(\d+)') { $parts += "AES-$($Matches[1])-CBC" }
+	if ($Proposal -match 'ECP_(\d+)') { $parts += "ECP-$($Matches[1])" }
+	elseif ($Proposal -match 'CURVE_25519') { $parts += 'X25519' }
+	elseif ($Proposal -match 'MODP_(\d+)') { $parts += "MODP-$($Matches[1])" }
+	if ($parts.Count -eq 0) { return $Proposal }
+	$parts -join ', '
+}
+
+function Get-ConnectionEvent {
+	<#
+	Étape de connexion signalée par une ligne de « swanctl --initiate » ou du relais TCP, pour le
+	résumé de l'interface. Renvoie $null, ou un objet { Step ; Status ; Detail } :
+	Step = gateway | auth | address | tunnel ; Status = done | running | failed ;
+	Proposal = suite négociée (Detail vide) pour les lignes « selected proposal ».
+	#>
+	param([string]$Line)
+	if ([string]::IsNullOrWhiteSpace($Line)) { return $null }
+	$l = $Line.Trim()
+	$ev = { param($s, $st, $d) [pscustomobject]@{ Step = $s; Status = $st; Detail = $d } }
+	switch -Regex ($l) {
+		'^cloison-ikev2-tcpd: connect\S*\s+\S+\s+(\S+)$' { return & $ev 'gateway' 'done' "TCP, $($Matches[1])" }
+		'parsed IKE_SA_INIT response' { return & $ev 'gateway' 'done' '' }
+		'selected proposal: IKE:(\S+)' { return & $ev 'auth' 'running' (Format-CloisonProposal $Matches[1]) }
+		"authentication of '([^']+)' with \S+ successful" {
+			if ($l -match '\(myself\)') { return $null }
+			return & $ev 'auth' 'done' "passerelle $($Matches[1])"
+		}
+		'authentication of .* failed|AUTHENTICATION_FAILED|no trusted .* found|constraint check failed|signature validation failed' { return & $ev 'auth' 'failed' 'authentification refusée' }
+		'installing new virtual IP (\d{1,3}(\.\d{1,3}){3})' { return & $ev 'address' 'done' $Matches[1] }
+		'selected proposal: ESP:(\S+)' { return & $ev 'tunnel' 'running' (Format-CloisonProposal $Matches[1]) }
+		'CHILD_SA \S+ established with SPIs' { return & $ev 'tunnel' 'done' '' }
+		'establishing CHILD_SA .* failed|TS_UNACCEPTABLE|NO_PROPOSAL_CHOSEN|INVALID_SYNTAX' { return & $ev 'tunnel' 'failed' 'tunnel refusé par la passerelle' }
+		'giving up after \d+ retransmits|initiate failed' { return & $ev 'gateway' 'failed' 'passerelle injoignable' }
+	}
+	$null
+}
+
+function Get-TunnelInfo {
+	<#
+	Informations de session tirées de « swanctl --list-sas --ike <nom> --raw » : passerelle,
+	adresses virtuelles, réseaux distants, octets reçus et envoyés, durée en secondes, suites.
+	Renvoie $null si le tunnel n'est pas établi.
+	#>
+	param([string]$Raw, [Parameter(Mandatory)][string]$Name)
+	if ([string]::IsNullOrWhiteSpace($Raw)) { return $null }
+	$n = [regex]::Escape($Name)
+	if ($Raw -notmatch "(?s)\b$n \{(.*)") { return $null }
+	$body = $Matches[1]
+	$one = { param($k) if ($body -match "\b$k=([^ \}\]]+)") { $Matches[1] } else { $null } }
+	$list = { param($k) if ($body -match "\b$k=\[([^\]]*)\]") { @($Matches[1] -split ' ' | Where-Object { $_ }) } else { @() } }
+	$num = { param($k) $v = & $one $k; if ($v -match '^\d+$') { [long]$v } else { [long]0 } }
+	if ((& $one 'state') -ne 'ESTABLISHED') { return $null }
+	$encr = & $one 'encr-alg'; $size = & $one 'encr-keysize'; $dh = & $one 'dh-group'
+	[pscustomobject]@{
+		RemoteId    = if ($body -match '\bremote-id=([^ ]+)') { $Matches[1] } else { '' }
+		Vips        = & $list 'local-vips'
+		RemoteTs    = & $list 'remote-ts'
+		BytesIn     = & $num 'bytes-in'
+		BytesOut    = & $num 'bytes-out'
+		Established = & $num 'established'
+		Suite       = Format-CloisonProposal "$($encr)_$size/$dh"
+	}
+}
+
+function Format-CloisonBytes {
+	<# Volume lisible en français : 1536 → « 1,5 Kio ». #>
+	param([long]$Bytes)
+	if ($Bytes -lt 1024) { return "$Bytes o" }
+	$v = [double]$Bytes; $i = 0; $units = 'o', 'Kio', 'Mio', 'Gio', 'Tio'
+	while ($v -ge 1024 -and $i -lt $units.Count - 1) { $v /= 1024; $i++ }
+	$v.ToString('0.0', [System.Globalization.CultureInfo]::GetCultureInfo('fr-FR')) + ' ' + $units[$i]
+}
+
+# Paramètres de l'interface, propres à l'utilisateur (%APPDATA%\CloisonOS\interface.json).
+$script:SettingsDefaults = [ordered]@{ theme = 'system'; close = 'tray'; notifications = $true; journal = 'essential'; trayPinned = $true }
+$script:SettingsBool = @('notifications', 'trayPinned')
+$script:SettingsAllowed = @{ theme = @('system', 'light', 'dark'); close = @('tray', 'quit'); journal = @('essential', 'full') }
+
+function New-CloisonSettings {
+	<# Paramètres par défaut. #>
+	$s = [ordered]@{}
+	foreach ($k in $script:SettingsDefaults.Keys) { $s[$k] = $script:SettingsDefaults[$k] }
+	[pscustomobject]$s
+}
+
+function Merge-CloisonSettings($Into, $From) {
+	# Ne reprend de $From que les valeurs autorisées.
+	$has = { param($k) $null -ne $From.PSObject.Properties[$k] }
+	foreach ($k in $script:SettingsAllowed.Keys) {
+		if ((& $has $k) -and $script:SettingsAllowed[$k] -contains [string]$From.$k) { $Into.$k = [string]$From.$k }
+	}
+	foreach ($k in $script:SettingsBool) { if ((& $has $k) -and $From.$k -is [bool]) { $Into.$k = $From.$k } }
+	$Into
+}
+
+function Read-CloisonSettings {
+	<# Paramètres lus et validés ; toute valeur absente ou invalide reprend sa valeur par défaut. #>
+	param([Parameter(Mandatory)][string]$Path)
+	$s = New-CloisonSettings
+	if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $s }
+	try { $d = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json } catch { return $s }
+	Merge-CloisonSettings $s $d
+}
+
+function Save-CloisonSettings {
+	<# Écrit les paramètres (valeurs validées seulement) ; crée le dossier au besoin. #>
+	param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Settings)
+	$clean = Merge-CloisonSettings (New-CloisonSettings) $Settings
+	$dir = Split-Path -Parent $Path
+	if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+	[System.IO.File]::WriteAllText($Path, ($clean | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+}
+
 Export-ModuleMember -Function Get-CloisonPaths, Read-CloisonComponents, Test-CloisonProfileName, Test-HostName, Test-Cidr, `
 	Read-CloisonProfile, ConvertTo-SwanctlConf, Get-TunnelState, Test-AdminOnlyWrite, Test-Elevated, `
-	Set-CloisonAcl, Test-CloisonManifest, `
+	Set-CloisonAcl, Test-CloisonManifest, Get-ConnectionEvent, Get-TunnelInfo, Format-CloisonProposal, `
+	Format-CloisonBytes, Read-CloisonSettings, Save-CloisonSettings, `
 	Start-CloisonProcess -Variable CharonPort, CharonNatPort, RelayPort, DefaultTcpPort

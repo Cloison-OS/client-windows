@@ -31,7 +31,8 @@ OUT = os.path.join(BUILD, "release")
 
 # Nom du service Windows et de l'application (ADR-0022 ; nom du client à arrêter).
 SERVICE = "cloison-nomade"
-PRODUCT = "CloisonOS accès nomade"
+PRODUCT = "CloisonOS VPN"
+
 # Identifiant de mise à niveau du MSI : fixe pour toute la vie du produit.
 UPGRADE_CODE = "6f1f0a52-5a8e-4f6b-9d1c-3b7a2c9e4d10"
 # Composants sans fichier (dossiers, raccourci) : identifiants fixes. Les autres sont
@@ -42,8 +43,9 @@ NS = uuid.UUID("0c7e2f3a-9b1d-4e8f-a6c5-d4b3a2f1e0c9")
 BINARIES = ["charon-svc.exe", "swanctl.exe", "libcrypto-3-x64.dll", "wintun.dll",
             "cloison-ikev2-tcpd.exe"]
 GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml",
-       "gui/CloisonAbout.xaml"]
-TOOLS = ["tools/Import-CloisonProfile.ps1"]
+       "gui/assets/cloison-os-icone-256.png", "gui/assets/cloison-os-icone-32.png",
+       "gui/assets/cloison-os.ico"]
+TOOLS = ["tools/Import-CloisonProfile.ps1", "tools/Remove-CloisonProfile.ps1"]
 ZIP_ONLY = ["tools/Install-CloisonOS.ps1", "tools/Uninstall-CloisonOS.ps1"]
 
 
@@ -95,9 +97,7 @@ def components(version):
              "version": "helpers " + helpers_commit(), "license": "BSD-2-Clause",
              "file": "cloison-ikev2-tcpd.txt"},
             {"name": "strongSwan (charon-svc, swanctl), avec correctifs", "version": STRONGSWAN,
-             "license": "GPL-2.0-or-later", "file": "strongSwan-GPL-2.0.txt"},
-            {"name": "strongSwan : avis de licence", "version": STRONGSWAN,
-             "license": "GPL-2.0-or-later", "file": "strongSwan-LICENSE.txt"},
+             "license": "GPL-2.0-or-later", "file": "strongSwan.txt"},
             {"name": "OpenSSL (libcrypto)", "version": OPENSSL, "license": "Apache-2.0",
              "file": "OpenSSL-Apache-2.0.txt"},
             {"name": "Wintun (pilote, DLL signée non modifiée)", "version": WINTUN,
@@ -113,8 +113,6 @@ def licenses(dest, version):
     pairs = [
         (os.path.join(ROOT, "LICENSE"), "CloisonOS-client-windows.txt"),
         (os.path.join(src, "helpers", "LICENSE"), "cloison-ikev2-tcpd.txt"),
-        (os.path.join(swan, "COPYING"), "strongSwan-GPL-2.0.txt"),
-        (os.path.join(swan, "LICENSE"), "strongSwan-LICENSE.txt"),
         (os.path.join(src, f"openssl-{OPENSSL}", "LICENSE.txt"), "OpenSSL-Apache-2.0.txt"),
         (os.path.join(src, "wintun", "LICENSE.txt"), "Wintun.txt"),
     ]
@@ -123,8 +121,18 @@ def licenses(dest, version):
         if not os.path.isfile(s):
             fail(f"licence absente : {s}")
         shutil.copyfile(s, os.path.join(dest, d))
+    # strongSwan : un seul texte, l'avis de licence suivi de la GPLv2 complète.
+    parts = []
+    for f in ("LICENSE", "COPYING"):
+        src_f = os.path.join(swan, f)
+        if not os.path.isfile(src_f):
+            fail(f"licence absente : {src_f}")
+        with open(src_f, encoding="utf-8", errors="strict") as fh:
+            parts.append(fh.read().rstrip("\n"))
+    with open(os.path.join(dest, "strongSwan.txt"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(parts[0] + "\n\n" + "=" * 78 + "\n\n" + parts[1] + "\n")
     comp = components(version)
-    assert sorted(c["file"] for c in comp["components"]) == sorted(d for _, d in pairs)
+    assert sorted(c["file"] for c in comp["components"]) == sorted([d for _, d in pairs] + ["strongSwan.txt"])
     with open(os.path.join(dest, "components.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(comp, f, ensure_ascii=False, indent=2)
         f.write("\n")
@@ -243,9 +251,11 @@ def wxs(tree, version):
 
     product_code = str(uuid.uuid5(NS, f"product-{version}"))
     msi_version = re.sub(r"[^0-9.]", "", version.split("-")[0])
-    ps = r"[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
-    args = ('-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File '
-            '&quot;[INSTALLDIR]gui\\CloisonInterface.ps1&quot;')
+    # conhost --headless : aucune console visible. Sous Windows 11, PowerShell s'ouvre sinon
+    # dans le Terminal Windows, qui ignore -WindowStyle Hidden (constaté en VM).
+    ps = r"[System64Folder]conhost.exe"
+    args = ('--headless [System64Folder]WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -STA '
+            '-ExecutionPolicy RemoteSigned -File &quot;[INSTALLDIR]gui\\CloisonInterface.ps1&quot;')
     acl = ('&quot;[DATADIR].&quot; /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F '
            '*S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX')
     return f"""<?xml version="1.0" encoding="utf-8"?>
@@ -259,6 +269,9 @@ def wxs(tree, version):
          termine avec le code 3010 (redémarrage nécessaire), et l'utilisateur choisit le moment.
          Constaté en VM : en mode silencieux, Windows Installer redémarrait le poste (1641). -->
     <Property Id="REBOOT" Value="ReallySuppress"/>
+    <!-- Icône CloisonOS du raccourci (sinon celle de conhost.exe) et d'« Applications installées ». -->
+    <Icon Id="cloisonos.ico" SourceFile={quoteattr(os.path.join(tree, "gui", "assets", "cloison-os.ico"))}/>
+    <Property Id="ARPPRODUCTICON" Value="cloisonos.ico"/>
     <!-- Mise à jour : l'ancienne version est retirée APRÈS l'installation de la nouvelle
          (RemoveExistingProducts après InstallExecute), sinon son service est supprimé puis
          recréé sous le même nom, « marqué pour suppression », et ne démarre pas (erreur 1920,
@@ -287,10 +300,13 @@ def wxs(tree, version):
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Component Id="c_shortcut" Guid="9c5a3eb2-7d4f-4b8c-ae30-4f6d8bac2e35" Win64="yes">
+        <!-- Raccourci « CloisonOS VPN » : composant distinct de celui de l'ancien nom
+             (9c5a3eb2-…), si bien que la mise à jour retire l'ancien raccourci avec l'ancienne
+             version (wixl ne connaît pas RemoveFile). -->
+        <Component Id="c_shortcut_vpn" Guid="4d2e8f61-0b7a-4c39-9e15-7a6c3b8d2f40" Win64="yes">
           <Shortcut Id="gui" Name={quoteattr(PRODUCT)} Target="{ps}" Arguments="{args}"
-                    WorkingDirectory="INSTALLDIR"/>
-          <RegistryValue Root="HKLM" Key="Software\\CloisonOS" Name="shortcut" Type="integer"
+                    WorkingDirectory="INSTALLDIR" Icon="cloisonos.ico" IconIndex="0"/>
+          <RegistryValue Root="HKLM" Key="Software\\CloisonOS" Name="shortcut_vpn" Type="integer"
                          Value="1" KeyPath="yes"/>
         </Component>
       </Directory>
@@ -306,7 +322,7 @@ def wxs(tree, version):
     </InstallExecuteSequence>
     <Feature Id="main" Level="1">
       {"".join(f'<ComponentRef Id="{r}"/>' for r in refs)}
-      <ComponentRef Id="c_logs"/><ComponentRef Id="c_profiles"/><ComponentRef Id="c_shortcut"/>
+      <ComponentRef Id="c_logs"/><ComponentRef Id="c_profiles"/><ComponentRef Id="c_shortcut_vpn"/>
     </Feature>
   </Product>
 </Wix>
