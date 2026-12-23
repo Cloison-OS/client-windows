@@ -398,34 +398,60 @@
             <TextBlock x:Name="AboutTitle" Grid.Row="1" FontSize="15" FontWeight="SemiBold"/>
             <TextBlock Grid.Row="2" Margin="0,4,0,12" TextWrapping="Wrap" Foreground="{DynamicResource Discret}"
                        Text="Ce client réunit les composants ci-dessous, chacun sous sa licence. Les sources correspondantes de cette version, dont celles de strongSwan (GPLv2), sont publiées avec elle."/>
-            <Grid Grid.Row="3">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="280"/>
-                    <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource Carte}" Padding="6">
-                    <ListBox x:Name="ComponentList" Background="Transparent" BorderThickness="0"
-                             Foreground="{DynamicResource Texte}" AutomationProperties.Name="Composants livrés">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="4,4">
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource Discret}">
-                                        <Run Text="{Binding Version, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding License, Mode=OneWay}"/>
-                                    </TextBlock>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Border>
-                <Border Grid.Column="2" Style="{StaticResource Carte}" Padding="6">
-                    <TextBox x:Name="LicenseText" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                             Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Texte}"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             TextWrapping="NoWrap" AutomationProperties.Name="Texte de la licence"/>
-                </Border>
-            </Grid>
+            <!-- Accordéon : un composant déplié à la fois (sélection unique de la liste). -->
+            <ListBox x:Name="ComponentList" Grid.Row="3" Background="Transparent" BorderThickness="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Composants livrés">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Margin" Value="0,0,0,8"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Cadre" CornerRadius="10" BorderThickness="1" Background="{DynamicResource Carte}"
+                                            BorderBrush="{DynamicResource Bord}">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Cadre" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel>
+                            <DockPanel Margin="14,10" Cursor="Hand">
+                                <TextBlock x:Name="Chevron" DockPanel.Dock="Right" Text="&#xE70D;" FontSize="12" VerticalAlignment="Center"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource Discret}"/>
+                                <TextBlock DockPanel.Dock="Right" Margin="0,0,14,0" VerticalAlignment="Center" FontSize="11.5"
+                                           Foreground="{DynamicResource Discret}">
+                                    <Run Text="{Binding Version, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding License, Mode=OneWay}"/>
+                                </TextBlock>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource Texte}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <Border x:Name="Volet" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Bord}">
+                                <TextBox Text="{Binding Text, Mode=OneWay}" IsReadOnly="True" Height="230" Margin="10,8,6,8"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="12" Background="Transparent" BorderThickness="0"
+                                         Foreground="{DynamicResource Texte}" VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
+                            </Border>
+                        </StackPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                <Setter TargetName="Volet" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Chevron" Property="Text" Value="&#xE70E;"/>
+                                <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource Accent}"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
             <Button x:Name="SourcesButton" Grid.Row="4" Style="{StaticResource BoutonSecondaire}" HorizontalAlignment="Right"
                     Margin="0,12,0,0" Content="Sources de cette version"/>
         </Grid>

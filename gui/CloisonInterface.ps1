@@ -73,7 +73,7 @@ foreach ($n in 'LogoIcone', 'NomProduit', 'VersionTexte', 'NavConnexion', 'NavDe
 	'PageConnexion', 'PageDetails', 'PageParametres', 'PageAPropos', 'Anneau', 'Bouclier', 'EtatTitre', 'EtatSous',
 	'ProfileList', 'ActionButton', 'StepList', 'SessionVide', 'SessionList', 'ProfileDetail', 'LogBox',
 	'ThemeSystem', 'ThemeLight', 'ThemeDark', 'CloseTray', 'CloseQuit', 'NotifyCheck', 'JournalEssential', 'JournalFull',
-	'AboutTitle', 'ComponentList', 'LicenseText', 'SourcesButton') {
+	'AboutTitle', 'ComponentList', 'SourcesButton') {
 	$ui[$n] = $window.FindName($n)
 	if ($null -eq $ui[$n]) { throw "élément $n absent de CloisonWindow.xaml" }
 }
@@ -535,19 +535,17 @@ function Show-About {
 		return
 	}
 	$ui.AboutTitle.Text = 'CloisonOS VPN, version {0}' -f $info.Version
-	$ui.ComponentList.ItemsSource = $info.Components
+	# Accordéon : chaque composant porte son texte, affiché quand il est déplié (un seul à la fois).
+	$ui.ComponentList.ItemsSource = @($info.Components | ForEach-Object {
+		# Texte borné : un fichier de licence ne dépasse pas quelques dizaines de Kio.
+		$f = Get-Item -LiteralPath $_.Path
+		$text = if ($f.Length -le 1MB) { [System.IO.File]::ReadAllText($_.Path, [System.Text.Encoding]::UTF8) } else { "Fichier trop grand : $($_.Path)" }
+		$_ | Add-Member -NotePropertyName Text -NotePropertyValue $text -PassThru
+	})
+	# Déplié par défaut : le client lui-même (premier de la liste).
 	$ui.ComponentList.SelectedIndex = 0
 	$script:sourcesUrl = $info.Sources
 	$ui.SourcesButton.ToolTip = $info.Sources
-}
-
-function Show-License {
-	$c = $ui.ComponentList.SelectedItem
-	if ($null -eq $c) { return }
-	# Texte borné : un fichier de licence ne dépasse pas quelques dizaines de Kio.
-	$f = Get-Item -LiteralPath $c.Path
-	$ui.LicenseText.Text = if ($f.Length -le 1MB) { [System.IO.File]::ReadAllText($c.Path, [System.Text.Encoding]::UTF8) } else { "Fichier trop grand : $($c.Path)" }
-	$ui.LicenseText.ScrollToHome()
 }
 
 # --- Paramètres ----------------------------------------------------------------------------
@@ -639,7 +637,6 @@ $ui.NavConnexion.add_Checked({ Show-Page 'PageConnexion' })
 $ui.NavDetails.add_Checked({ Show-Page 'PageDetails' })
 $ui.NavParametres.add_Checked({ Show-Page 'PageParametres' })
 $ui.NavAPropos.add_Checked({ Show-Page 'PageAPropos' })
-$ui.ComponentList.add_SelectionChanged({ Show-License })
 # Adresse vérifiée par Read-CloisonComponents (versions CloisonOS sur GitHub seulement).
 $ui.SourcesButton.add_Click({ if ($script:sourcesUrl) { Start-Process $script:sourcesUrl } })
 $ui.ThemeSystem.add_Checked({ Set-Setting 'theme' 'system' })
