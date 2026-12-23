@@ -178,8 +178,8 @@ try {
 	Check 'session : vide' { $null -eq (Get-TunnelInfo -Raw '' -Name 'banc-tcp') }
 	Check 'volumes lisibles' { (Format-CloisonBytes 512) -eq '512 o' -and (Format-CloisonBytes 1536) -eq '1,5 Kio' -and (Format-CloisonBytes 155412480) -eq '148,2 Mio' }
 	$set = Join-Path $tmp 'cfg\interface.json'
-	Check 'paramètres : valeurs par défaut' { $s = Read-CloisonSettings -Path $set; $s.theme -eq 'system' -and $s.close -eq 'tray' -and $s.notifications -eq $true -and $s.journal -eq 'essential' }
-	Check 'paramètres : écrits puis relus' { Save-CloisonSettings -Path $set -Settings ([pscustomobject]@{ theme = 'dark'; close = 'quit'; notifications = $false; journal = 'full' }); $s = Read-CloisonSettings -Path $set; $s.theme -eq 'dark' -and $s.close -eq 'quit' -and $s.notifications -eq $false -and $s.journal -eq 'full' }
+	Check 'paramètres : valeurs par défaut' { $s = Read-CloisonSettings -Path $set; $s.theme -eq 'system' -and $s.close -eq 'tray' -and $s.notifications -eq $true -and $s.journal -eq 'essential' -and $s.trayPinned -eq $true }
+	Check 'paramètres : écrits puis relus' { Save-CloisonSettings -Path $set -Settings ([pscustomobject]@{ theme = 'dark'; close = 'quit'; notifications = $false; journal = 'full'; trayPinned = $false }); $s = Read-CloisonSettings -Path $set; $s.theme -eq 'dark' -and $s.close -eq 'quit' -and $s.notifications -eq $false -and $s.journal -eq 'full' -and $s.trayPinned -eq $false }
 	[System.IO.File]::WriteAllText($set, '{"theme":"violet","close":"quit","notifications":"oui"}')
 	Check 'paramètres : valeurs invalides écartées' { $s = Read-CloisonSettings -Path $set; $s.theme -eq 'system' -and $s.close -eq 'quit' -and $s.notifications -eq $true }
 	[System.IO.File]::WriteAllText($set, 'pas du json')

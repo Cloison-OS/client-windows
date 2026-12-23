@@ -267,10 +267,11 @@
                                    FontFamily="Segoe UI Variable Display, Segoe UI"/>
                         <TextBlock x:Name="EtatSous" HorizontalAlignment="Center" Margin="0,4,0,0" TextAlignment="Center"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Discret}"/>
-                        <ComboBox x:Name="ProfileList" Style="{StaticResource ChoixProfil}" Margin="40,22,40,0" Height="38"
+                        <ComboBox x:Name="ProfileList" Style="{StaticResource ChoixProfil}" Margin="12,22,12,0" Height="38"
                                   AutomationProperties.Name="Profil de connexion">
                             <ComboBox.ItemTemplate>
-                                <DataTemplate><TextBlock Text="{Binding Name}" Foreground="{DynamicResource Texte}"/></DataTemplate>
+                                <DataTemplate><TextBlock Text="{Binding Name}" Foreground="{DynamicResource Texte}"
+                                                         TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <Button x:Name="ActionButton" Style="{StaticResource BoutonPrincipal}" Margin="40,14,40,0"
@@ -367,6 +368,8 @@
                         </StackPanel>
                         <CheckBox x:Name="NotifyCheck" Margin="0,14,0,0" Foreground="{DynamicResource Texte}"
                                   Content="Notifier la connexion et la déconnexion"/>
+                        <CheckBox x:Name="TrayPinCheck" Margin="0,10,0,0" Foreground="{DynamicResource Texte}"
+                                  Content="Toujours afficher l'icône près de l'horloge (sinon, Windows 11 la range derrière la flèche ^)"/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Carte}" Margin="0,16,0,0">

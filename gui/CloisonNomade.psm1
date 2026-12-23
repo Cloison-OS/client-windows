@@ -441,7 +441,8 @@ function Format-CloisonBytes {
 }
 
 # Paramètres de l'interface, propres à l'utilisateur (%APPDATA%\CloisonOS\interface.json).
-$script:SettingsDefaults = [ordered]@{ theme = 'system'; close = 'tray'; notifications = $true; journal = 'essential' }
+$script:SettingsDefaults = [ordered]@{ theme = 'system'; close = 'tray'; notifications = $true; journal = 'essential'; trayPinned = $true }
+$script:SettingsBool = @('notifications', 'trayPinned')
 $script:SettingsAllowed = @{ theme = @('system', 'light', 'dark'); close = @('tray', 'quit'); journal = @('essential', 'full') }
 
 function New-CloisonSettings {
@@ -457,7 +458,7 @@ function Merge-CloisonSettings($Into, $From) {
 	foreach ($k in $script:SettingsAllowed.Keys) {
 		if ((& $has $k) -and $script:SettingsAllowed[$k] -contains [string]$From.$k) { $Into.$k = [string]$From.$k }
 	}
-	if ((& $has 'notifications') -and $From.notifications -is [bool]) { $Into.notifications = $From.notifications }
+	foreach ($k in $script:SettingsBool) { if ((& $has $k) -and $From.$k -is [bool]) { $Into.$k = $From.$k } }
 	$Into
 }
 

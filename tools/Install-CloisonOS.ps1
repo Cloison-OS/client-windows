@@ -89,8 +89,9 @@ Start-Service -Name $service
 $lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$product.lnk"
 $shell = New-Object -ComObject WScript.Shell
 $s = $shell.CreateShortcut($lnk)
-$s.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$s.Arguments = '-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + (Join-Path $dest 'gui\CloisonInterface.ps1') + '"'
+# conhost --headless : aucune console visible (le Terminal Windows ignore -WindowStyle Hidden).
+$s.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$s.Arguments = '--headless "' + (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') + '" -NoProfile -STA -ExecutionPolicy RemoteSigned -File "' + (Join-Path $dest 'gui\CloisonInterface.ps1') + '"'
 $s.WorkingDirectory = $dest
 $s.Save()
 

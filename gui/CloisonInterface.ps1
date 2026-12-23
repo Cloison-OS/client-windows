@@ -6,7 +6,8 @@
 # un profil en TCP, lance le relais cloison-ikev2-tcpd en mode client.
 #
 # Lancement (raccourci de l'installation) :
-#   powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "<racine>\gui\CloisonInterface.ps1"
+#   conhost.exe --headless powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File "<racine>\gui\CloisonInterface.ps1"
+# (conhost --headless : aucune console, même quand le Terminal Windows est le terminal par défaut)
 
 [CmdletBinding()]
 param(
@@ -72,7 +73,7 @@ $ui = @{}
 foreach ($n in 'LogoIcone', 'NomProduit', 'VersionTexte', 'NavConnexion', 'NavDetails', 'NavParametres', 'NavAPropos',
 	'PageConnexion', 'PageDetails', 'PageParametres', 'PageAPropos', 'Anneau', 'Bouclier', 'EtatTitre', 'EtatSous',
 	'ProfileList', 'ActionButton', 'StepList', 'SessionVide', 'SessionList', 'ProfileDetail', 'LogBox',
-	'ThemeSystem', 'ThemeLight', 'ThemeDark', 'CloseTray', 'CloseQuit', 'NotifyCheck', 'JournalEssential', 'JournalFull',
+	'ThemeSystem', 'ThemeLight', 'ThemeDark', 'CloseTray', 'CloseQuit', 'NotifyCheck', 'TrayPinCheck', 'JournalEssential', 'JournalFull',
 	'AboutTitle', 'ComponentList', 'SourcesButton') {
 	$ui[$n] = $window.FindName($n)
 	if ($null -eq $ui[$n]) { throw "élément $n absent de CloisonWindow.xaml" }
@@ -542,10 +543,20 @@ function Show-About {
 		$text = if ($f.Length -le 1MB) { [System.IO.File]::ReadAllText($_.Path, [System.Text.Encoding]::UTF8) } else { "Fichier trop grand : $($_.Path)" }
 		$_ | Add-Member -NotePropertyName Text -NotePropertyValue $text -PassThru
 	})
-	# Déplié par défaut : le client lui-même (premier de la liste).
-	$ui.ComponentList.SelectedIndex = 0
+	# Tout replié au départ : la liste entière est visible sans défilement.
+	$ui.ComponentList.SelectedIndex = -1
 	$script:sourcesUrl = $info.Sources
 	$ui.SourcesButton.ToolTip = $info.Sources
+}
+
+function Switch-License($e) {
+	# Un clic sur l'en-tête d'un composant déjà déplié le replie (hors du texte de licence).
+	$o = $e.OriginalSource -as [System.Windows.DependencyObject]
+	while ($o -and $o -isnot [System.Windows.Controls.ListBoxItem]) {
+		if ($o -is [System.Windows.Controls.TextBox] -or $o -is [System.Windows.Controls.Primitives.ScrollBar]) { return }
+		$o = if ($o -is [System.Windows.Media.Visual] -or $o -is [System.Windows.Media.Media3D.Visual3D]) { [System.Windows.Media.VisualTreeHelper]::GetParent($o) } else { [System.Windows.LogicalTreeHelper]::GetParent($o) }
+	}
+	if ($o -and $o.IsSelected) { $o.IsSelected = $false; $e.Handled = $true }
 }
 
 # --- Paramètres ----------------------------------------------------------------------------
@@ -556,6 +567,7 @@ function Show-Settings {
 	$ui.CloseTray.IsChecked = $settings.close -eq 'tray'
 	$ui.CloseQuit.IsChecked = $settings.close -eq 'quit'
 	$ui.NotifyCheck.IsChecked = [bool]$settings.notifications
+	$ui.TrayPinCheck.IsChecked = [bool]$settings.trayPinned
 	$ui.JournalEssential.IsChecked = $settings.journal -eq 'essential'
 	$ui.JournalFull.IsChecked = $settings.journal -eq 'full'
 }
@@ -565,6 +577,7 @@ function Set-Setting([string]$Key, $Value) {
 	$settings.$Key = $Value
 	try { Save-CloisonSettings -Path $settingsPath -Settings $settings } catch { Add-Log "Paramètres non enregistrés : $($_.Exception.Message)" }
 	if ($Key -eq 'theme') { Set-Theme }
+	if ($Key -eq 'trayPinned') { Set-TrayPromotion }
 }
 
 # --- Zone de notification ------------------------------------------------------------------
@@ -592,6 +605,23 @@ $trayIcons = @{
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = $trayIcons.Disconnected
 $notify.Text = 'CloisonOS VPN'
+function Set-TrayPromotion {
+	# Windows 11 range une nouvelle icône derrière la flèche ^ ; l'utilisateur peut l'afficher près
+	# de l'horloge (Paramètres > Personnalisation > Barre des tâches). Ce choix est stocké pour
+	# l'utilisateur dans HKCU\Control Panel\NotifyIconSettings (IsPromoted). Seule l'entrée de
+	# l'icône CloisonOS est touchée, selon le paramètre « trayPinned ». Réglage non documenté :
+	# sans effet ailleurs que sous Windows 11.
+	$root = 'HKCU:\Control Panel\NotifyIconSettings'
+	if (-not (Test-Path -LiteralPath $root)) { return }
+	foreach ($k in Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) {
+		$p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+		if ($p -and $p.PSObject.Properties['ExecutablePath'] -and $p.PSObject.Properties['InitialTooltip'] -and
+			$p.ExecutablePath -like '*\WindowsPowerShell\v1.0\powershell.exe' -and $p.InitialTooltip -like 'CloisonOS*') {
+			Set-ItemProperty -LiteralPath $k.PSPath -Name IsPromoted -Value ([int][bool]$settings.trayPinned) -Type DWord -ErrorAction SilentlyContinue
+		}
+	}
+}
+
 function Update-TrayIcon {
 	$notify.Icon = $trayIcons[$state.Current]
 	$label = switch ($state.Current) { 'Connected' { 'protégé' } 'Connecting' { 'connexion en cours' } 'Error' { 'échec' } default { 'non connecté' } }
@@ -621,6 +651,7 @@ if ($SelfTest) {
 	return
 }
 
+Set-TrayPromotion
 $notify.Visible = $true
 $showWindow = { $window.Show(); $window.WindowState = 'Normal'; [void]$window.Activate() }
 $notify.add_DoubleClick($showWindow)
@@ -637,6 +668,7 @@ $ui.NavConnexion.add_Checked({ Show-Page 'PageConnexion' })
 $ui.NavDetails.add_Checked({ Show-Page 'PageDetails' })
 $ui.NavParametres.add_Checked({ Show-Page 'PageParametres' })
 $ui.NavAPropos.add_Checked({ Show-Page 'PageAPropos' })
+$ui.ComponentList.add_PreviewMouseLeftButtonDown({ Switch-License $args[1] })
 # Adresse vérifiée par Read-CloisonComponents (versions CloisonOS sur GitHub seulement).
 $ui.SourcesButton.add_Click({ if ($script:sourcesUrl) { Start-Process $script:sourcesUrl } })
 $ui.ThemeSystem.add_Checked({ Set-Setting 'theme' 'system' })
@@ -645,6 +677,7 @@ $ui.ThemeDark.add_Checked({ Set-Setting 'theme' 'dark' })
 $ui.CloseTray.add_Checked({ Set-Setting 'close' 'tray' })
 $ui.CloseQuit.add_Checked({ Set-Setting 'close' 'quit' })
 $ui.NotifyCheck.add_Click({ Set-Setting 'notifications' ([bool]$ui.NotifyCheck.IsChecked) })
+$ui.TrayPinCheck.add_Click({ Set-Setting 'trayPinned' ([bool]$ui.TrayPinCheck.IsChecked) })
 $ui.JournalEssential.add_Checked({ Set-Setting 'journal' 'essential' })
 $ui.JournalFull.add_Checked({ Set-Setting 'journal' 'full' })
 
@@ -671,6 +704,8 @@ $timer.add_Tick({
 		Update-Step
 		$script:tick++
 		if ($script:tick % 4 -eq 0) { Update-Poll; Update-LogStream }
+		# L'entrée de l'icône n'existe qu'après sa première apparition : promotion reprise une fois.
+		if ($script:tick -eq 6) { Set-TrayPromotion }
 		# Thème « Système » : suit un changement de Windows en cours de session.
 		if ($script:tick % 10 -eq 0 -and $settings.theme -eq 'system' -and (Get-SystemTheme) -ne $state.Theme) { Set-Theme }
 	} catch {

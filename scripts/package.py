@@ -243,9 +243,11 @@ def wxs(tree, version):
 
     product_code = str(uuid.uuid5(NS, f"product-{version}"))
     msi_version = re.sub(r"[^0-9.]", "", version.split("-")[0])
-    ps = r"[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
-    args = ('-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File '
-            '&quot;[INSTALLDIR]gui\\CloisonInterface.ps1&quot;')
+    # conhost --headless : aucune console visible. Sous Windows 11, PowerShell s'ouvre sinon
+    # dans le Terminal Windows, qui ignore -WindowStyle Hidden (constaté en VM).
+    ps = r"[System64Folder]conhost.exe"
+    args = ('--headless [System64Folder]WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -STA '
+            '-ExecutionPolicy RemoteSigned -File &quot;[INSTALLDIR]gui\\CloisonInterface.ps1&quot;')
     acl = ('&quot;[DATADIR].&quot; /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F '
            '*S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX')
     return f"""<?xml version="1.0" encoding="utf-8"?>
