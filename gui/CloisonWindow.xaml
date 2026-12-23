@@ -17,13 +17,13 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Bord}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="18"/>
+            <Setter Property="Padding" Value="14"/>
         </Style>
 
         <Style x:Key="TitreCarte" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
             <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
         </Style>
 
@@ -32,7 +32,7 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI"/>
             <Setter Property="Foreground" Value="{DynamicResource Texte}"/>
-            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
 
         <!-- Navigation : boutons radio présentés comme les entrées des Paramètres de Windows 11. -->
@@ -266,7 +266,7 @@
         </Border>
 
         <!-- Page Connexion -->
-        <Grid x:Name="PageConnexion" Grid.Column="1" Margin="26,22,26,22">
+        <Grid x:Name="PageConnexion" Grid.Column="1" Margin="24,16,24,16">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
@@ -275,7 +275,7 @@
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="300"/>
                 </Grid.ColumnDefinitions>
 
@@ -327,7 +327,7 @@
                             <ItemsControl x:Name="StepList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Margin="0,5">
+                                        <Grid Margin="0,3">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="28"/>
                                                 <ColumnDefinition Width="*"/>
@@ -345,7 +345,7 @@
                             </ItemsControl>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Carte}" Margin="0,16,0,0">
+                    <Border Style="{StaticResource Carte}" Margin="0,12,0,0">
                         <StackPanel>
                             <TextBlock Text="Session" Style="{StaticResource TitreCarte}"/>
                             <TextBlock x:Name="SessionVide" Text="Les informations apparaissent une fois connecté."
@@ -353,7 +353,7 @@
                             <ItemsControl x:Name="SessionList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <DockPanel Margin="0,3">
+                                        <DockPanel Margin="0,2">
                                             <TextBlock Text="{Binding Cle}" Width="90" Foreground="{DynamicResource Discret}"/>
                                             <TextBlock Text="{Binding Valeur}" FontWeight="SemiBold" Foreground="{DynamicResource Texte}"
                                                        TextTrimming="CharacterEllipsis"/>
@@ -368,7 +368,7 @@
         </Grid>
 
         <!-- Page Détails et journal -->
-        <Grid x:Name="PageDetails" Grid.Column="1" Margin="26,22,26,22" Visibility="Collapsed">
+        <Grid x:Name="PageDetails" Grid.Column="1" Margin="24,16,24,16" Visibility="Collapsed">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -386,7 +386,7 @@
 
         <!-- Page Paramètres -->
         <ScrollViewer x:Name="PageParametres" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="26,22,26,22">
+            <StackPanel Margin="24,16,24,16">
                 <TextBlock Text="Paramètres" Style="{StaticResource TitrePage}"/>
                 <Border Style="{StaticResource Carte}">
                     <StackPanel>
@@ -399,7 +399,7 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Carte}" Margin="0,16,0,0">
+                <Border Style="{StaticResource Carte}" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="Fenêtre et notifications" Style="{StaticResource TitreCarte}"/>
                         <TextBlock Text="Effet de la croix de la fenêtre." Foreground="{DynamicResource Discret}" Margin="0,0,0,10"/>
@@ -413,7 +413,7 @@
                                   Content="Toujours afficher l'icône près de l'horloge (sinon, Windows 11 la range derrière la flèche ^)"/>
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource Carte}" Margin="0,16,0,0">
+                <Border Style="{StaticResource Carte}" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="Journal" Style="{StaticResource TitreCarte}"/>
                         <TextBlock Text="Lignes affichées dans « Détails et journal ». « Essentiel » garde les étapes IKE, la configuration et le réseau du poste ; « Complet » montre tout le journal du service."
@@ -430,7 +430,7 @@
         </ScrollViewer>
 
         <!-- Page À propos et licences -->
-        <Grid x:Name="PageAPropos" Grid.Column="1" Margin="26,22,26,22" Visibility="Collapsed">
+        <Grid x:Name="PageAPropos" Grid.Column="1" Margin="24,16,24,16" Visibility="Collapsed">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
