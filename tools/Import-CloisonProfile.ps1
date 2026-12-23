@@ -27,7 +27,7 @@ param(
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'gui\CloisonClient.psm1') -Force
+Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'gui\CloisonNomade.psm1') -Force
 
 $prof = Read-CloisonProfile (Resolve-Path -LiteralPath $Source).ProviderPath
 $caFile = Join-Path $prof.Directory $prof.Ca

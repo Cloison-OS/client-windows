@@ -8,7 +8,7 @@
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $gui = Split-Path -Parent $PSScriptRoot
-Import-Module (Join-Path $gui 'CloisonClient.psm1') -Force
+Import-Module (Join-Path $gui 'CloisonNomade.psm1') -Force
 
 $script:failed = 0
 $script:passed = 0
@@ -135,7 +135,7 @@ try {
 
 	# --- Fenêtre ---
 	Check 'fenêtre XAML chargée' {
-		$out = & powershell.exe -NoProfile -STA -File (Join-Path $gui 'Cloison-Client.ps1') -SelfTest 2>&1
+		$out = & powershell.exe -NoProfile -STA -File (Join-Path $gui 'CloisonInterface.ps1') -SelfTest 2>&1
 		if ($LASTEXITCODE -ne 0) { return "$out" }
 		return ("$out" -match 'fenêtre chargée')
 	}

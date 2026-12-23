@@ -40,7 +40,7 @@ NS = uuid.UUID("0c7e2f3a-9b1d-4e8f-a6c5-d4b3a2f1e0c9")
 
 BINARIES = ["charon-svc.exe", "swanctl.exe", "libcrypto-3-x64.dll", "wintun.dll",
             "cloison-ikev2-tcpd.exe"]
-GUI = ["gui/Cloison-Client.ps1", "gui/CloisonClient.psm1", "gui/MainWindow.xaml"]
+GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml"]
 TOOLS = ["tools/Import-CloisonProfile.ps1"]
 ZIP_ONLY = ["tools/Install-CloisonOS.ps1", "tools/Uninstall-CloisonOS.ps1"]
 
@@ -197,7 +197,7 @@ def wxs(tree, version):
     msi_version = re.sub(r"[^0-9.]", "", version.split("-")[0])
     ps = r"[System64Folder]WindowsPowerShell\v1.0\powershell.exe"
     args = ('-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File '
-            '&quot;[INSTALLDIR]gui\\Cloison-Client.ps1&quot;')
+            '&quot;[INSTALLDIR]gui\\CloisonInterface.ps1&quot;')
     acl = ('&quot;[DATADIR].&quot; /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F '
            '*S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX')
     return f"""<?xml version="1.0" encoding="utf-8"?>
