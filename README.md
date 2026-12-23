@@ -60,9 +60,9 @@ Interface de démarrage, **pour aller vite** (ADR-0033) : **PowerShell 5.1 avec 
 
 | Fichier | Rôle |
 |---|---|
-| `gui/Cloison-Client.ps1` | fenêtre et icône de la barre des tâches : choix du profil, connexion, déconnexion, état, journal du service |
-| `gui/MainWindow.xaml` | description de la fenêtre |
-| `gui/CloisonClient.psm1` | logique testable : validation des profils, génération de `swanctl.conf`, état du tunnel, contrôle des droits |
+| `gui/CloisonInterface.ps1` | fenêtre et icône de la barre des tâches : choix du profil, connexion, déconnexion, état, journal du service |
+| `gui/CloisonWindow.xaml` | description de la fenêtre |
+| `gui/CloisonNomade.psm1` | logique testable : validation des profils, génération de `swanctl.conf`, état du tunnel, contrôle des droits |
 | `tools/Import-CloisonProfile.ps1` | import d'un profil, en administrateur |
 | `config/strongswan.conf` | configuration du service : ports locaux 14600 et 14601, modules nécessaires seulement |
 | `profiles/exemple/profile.json` | exemple de profil, sans secret |

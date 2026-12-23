@@ -6,7 +6,7 @@
 # un profil en TCP, lance le relais cloison-ikev2-tcpd en mode client.
 #
 # Lancement (raccourci de l'installation) :
-#   powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "<racine>\gui\Cloison-Client.ps1"
+#   powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "<racine>\gui\CloisonInterface.ps1"
 
 [CmdletBinding()]
 param(
@@ -17,7 +17,7 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-Import-Module (Join-Path $PSScriptRoot 'CloisonClient.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'CloisonNomade.psm1') -Force
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
 
 function Show-Fatal([string]$Message) {
@@ -49,13 +49,13 @@ if (-not $SelfTest) {
 }
 
 # --- Fenêtre -------------------------------------------------------------------------------
-$xamlText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'MainWindow.xaml'), [System.Text.Encoding]::UTF8)
+$xamlText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'CloisonWindow.xaml'), [System.Text.Encoding]::UTF8)
 $reader = New-Object System.Xml.XmlNodeReader ([xml]$xamlText)
 $window = [Windows.Markup.XamlReader]::Load($reader)
 $ui = @{}
 foreach ($n in 'ProfileList', 'ProfileDetail', 'StateLight', 'StateText', 'ConnectButton', 'DisconnectButton', 'LogBox') {
 	$ui[$n] = $window.FindName($n)
-	if ($null -eq $ui[$n]) { throw "élément $n absent de MainWindow.xaml" }
+	if ($null -eq $ui[$n]) { throw "élément $n absent de CloisonWindow.xaml" }
 }
 
 if ($SelfTest) {

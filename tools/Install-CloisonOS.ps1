@@ -21,7 +21,7 @@ $ErrorActionPreference = 'Stop'
 $service = 'cloison-nomade'
 $product = 'CloisonOS accès nomade'
 $src = Split-Path -Parent $PSScriptRoot
-Import-Module (Join-Path $src 'gui\CloisonClient.psm1') -Force
+Import-Module (Join-Path $src 'gui\CloisonNomade.psm1') -Force
 
 function Stop-Install([string]$Message) { Write-Error $Message -ErrorAction Continue; exit 1 }
 
@@ -90,7 +90,7 @@ $lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$produc
 $shell = New-Object -ComObject WScript.Shell
 $s = $shell.CreateShortcut($lnk)
 $s.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$s.Arguments = '-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + (Join-Path $dest 'gui\Cloison-Client.ps1') + '"'
+$s.Arguments = '-NoProfile -STA -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + (Join-Path $dest 'gui\CloisonInterface.ps1') + '"'
 $s.WorkingDirectory = $dest
 $s.Save()
 
