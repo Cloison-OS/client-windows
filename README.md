@@ -137,7 +137,7 @@ foreach ($l in Get-Content .\SHA256SUMS) {
 ```
 
 Installation :
-- **`.msi`** : une fois vérifié, `Unblock-File` sur le fichier, puis double-clic ou `msiexec /i CloisonOS-<version>.msi`. Le service Windows Installer installe lui-même, sans rien exécuter depuis le dossier de téléchargement.
+- **`.msi`** : une fois vérifié, `Unblock-File` sur le fichier, puis double-clic ou `msiexec /i CloisonOS-<version>.msi`. Le service Windows Installer installe lui-même, sans rien exécuter depuis le dossier de téléchargement. **Mise à jour** : installer le nouveau `.msi` par-dessus l'ancien. L'ancienne version est retirée après la mise en place de la nouvelle, ce qui conserve le service, les profils et les journaux. Une pré-version remplace une autre de même numéro (`0.0.1-rc.1` → `0.0.1-rc.2`). Une version antérieure à celle installée est refusée.
 - **`.zip`** : une fois vérifié, `Unblock-File` sur l'archive, puis, **en administrateur**, l'extraire sous `C:\Program Files` (par exemple `Expand-Archive CloisonOS-<version>.zip 'C:\Program Files\CloisonOS-installation'`) et lancer `tools\Install-CloisonOS.ps1` depuis ce dossier. Le script refuse un dossier modifiable par un utilisateur, compare chaque fichier à `MANIFEST.sha256` (aucun fichier non prévu), copie sous `C:\Program Files\CloisonOS`, vérifie à nouveau, puis installe le service et le raccourci. Désinstallation : `tools\Uninstall-CloisonOS.ps1`.
 
 Tant qu'aucun certificat de signature de code n'est disponible, le `.msi` et les binaires ne sont pas signés Authenticode : Windows affiche « Éditeur inconnu ». Seule la signature CMS ci-dessus les couvre.
