@@ -723,7 +723,7 @@ function Set-Setting([string]$Key, $Value) {
 # fond explicitement transparent (sinon les pixels non dessinés sont quelconques).
 function New-StateIcon([string]$Color) {
 	# Pastille d'état unie, sans symbole, en bas à droite : environ la moitié de l'icône,
-	# pour laisser voir le bouclier. Gris : déconnecté ; orange : connexion ; vert :
+	# pour laisser voir le bouclier, cerclée de noir. Gris : déconnecté ; orange : connexion ; vert :
 	# connecté ; rouge : échec.
 	$size = [Math]::Max(16, [System.Windows.Forms.SystemInformation]::SmallIconSize.Width)
 	$bmp = New-ShieldBitmap $size
@@ -732,7 +732,10 @@ function New-StateIcon([string]$Color) {
 	$d = [single][Math]::Round($size * 0.5); $o = [single]($size - $d)
 	$brush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))
 	$g.FillEllipse($brush, $o, $o, $d, $d)
-	$brush.Dispose(); $g.Dispose()
+	# Liseré noir de 1 px pour détacher la couleur du bouclier (la grise surtout).
+	$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), ([single]1)
+	$g.DrawEllipse($pen, [single]($o + 0.5), [single]($o + 0.5), [single]($d - 1), [single]($d - 1))
+	$pen.Dispose(); $brush.Dispose(); $g.Dispose()
 	[System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 $trayIcons = @{
