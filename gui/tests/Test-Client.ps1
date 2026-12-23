@@ -156,6 +156,35 @@ try {
 	Remove-Item -LiteralPath (Join-Path $lic 'components.json')
 	Check 'licences : components.json absent' { Throws { Read-CloisonComponents -Directory $lic } 'absent' }
 
+	# --- Étapes de connexion, session, paramètres ---
+	$ev = { param($l) Get-ConnectionEvent -Line $l }
+	Check 'étapes : relais connecté' { $e = & $ev 'cloison-ikev2-tcpd: connectÃ© Ã  172.31.176.1:14450'; $e.Step -eq 'gateway' -and $e.Status -eq 'done' -and $e.Detail -eq 'TCP, 172.31.176.1:14450' }
+	Check 'étapes : réponse IKE_SA_INIT' { (& $ev '[ENC] parsed IKE_SA_INIT response 0 [ SA KE No ]').Step -eq 'gateway' }
+	Check 'étapes : suite IKE' { $e = & $ev '[CFG] selected proposal: IKE:AES_GCM_16_256/PRF_HMAC_SHA2_512/ECP_384'; $e.Step -eq 'auth' -and $e.Status -eq 'running' -and $e.Detail -eq 'AES-256-GCM, ECP-384' }
+	Check 'étapes : authentification du poste ignorée' { $null -eq (& $ev "[IKE] authentication of 'O=CloisonOS banc, CN=poste-vm.banc.cloisonos' (myself) with ECDSA_WITH_SHA384_DER successful") }
+	Check 'étapes : passerelle authentifiée' { $e = & $ev "[IKE] authentication of 'ike0.banc.cloisonos' with ECDSA_WITH_SHA384_DER successful"; $e.Step -eq 'auth' -and $e.Status -eq 'done' -and $e.Detail -eq 'passerelle ike0.banc.cloisonos' }
+	Check 'étapes : authentification refusée' { (& $ev '[IKE] received AUTHENTICATION_FAILED notify error').Status -eq 'failed' }
+	Check 'étapes : adresse attribuée' { $e = & $ev '[IKE] installing new virtual IP 10.99.1.10'; $e.Step -eq 'address' -and $e.Detail -eq '10.99.1.10' }
+	Check 'étapes : adresse IPv6 ignorée' { $null -eq (& $ev '[IKE] installing new virtual IP fd99:0:0:1::10') }
+	Check 'étapes : tunnel établi' { (& $ev '[IKE] CHILD_SA banc-tcp{1} established with SPIs caae4d2d_i c53cfffd_o and TS 10.99.1.10/32 === 192.168.99.0/24').Status -eq 'done' }
+	Check 'étapes : passerelle injoignable' { $e = & $ev '[IKE] giving up after 5 retransmits'; $e.Step -eq 'gateway' -and $e.Status -eq 'failed' }
+	Check 'étapes : ligne ordinaire' { $null -eq (& $ev '[NET] sending packet: from 127.0.0.1[14601] to 127.0.0.1[14500] (330 bytes)') }
+	$raw = 'list-sa event {banc-tcp {uniqueid=1 version=2 state=ESTABLISHED local-host=127.0.0.1 local-port=14601 local-id=O=CloisonOS banc, CN=poste-vm.banc.cloisonos remote-host=127.0.0.1 remote-port=14500 remote-id=ike0.banc.cloisonos initiator=yes initiator-spi=73a7bb1d4897df0b responder-spi=b00f11d15391c0e5 nat-local=yes nat-remote=yes nat-any=yes encr-alg=AES_GCM_16 encr-keysize=256 prf-alg=PRF_HMAC_SHA2_512 dh-group=ECP_384 established=1 rekey-time=14358 local-vips=[10.99.1.10 fd99:0:0:1::10] child-sas {banc-tcp-1 {name=banc-tcp uniqueid=1 reqid=1 state=INSTALLED mode=TUNNEL protocol=ESP encap=yes spi-in=caae4d2d spi-out=c53cfffd encr-alg=AES_GCM_16 encr-keysize=256 bytes-in=120 packets-in=2 use-in=0 bytes-out=120 packets-out=2 use-out=0 rekey-time=3396 life-time=3959 install-time=1 local-ts=[10.99.1.10/32 fd99:0:0:1::10/128] remote-ts=[192.168.99.0/24]}}}}'
+	Check 'session : informations lues' {
+		$i = Get-TunnelInfo -Raw $raw -Name 'banc-tcp'
+		$i.RemoteId -eq 'ike0.banc.cloisonos' -and ($i.Vips -join ' ') -eq '10.99.1.10 fd99:0:0:1::10' -and ($i.RemoteTs -join ' ') -eq '192.168.99.0/24' -and $i.BytesIn -eq 120 -and $i.BytesOut -eq 120 -and $i.Established -eq 1 -and $i.Suite -eq 'AES-256-GCM, ECP-384'
+	}
+	Check 'session : autre profil' { $null -eq (Get-TunnelInfo -Raw $raw -Name 'autre') }
+	Check 'session : vide' { $null -eq (Get-TunnelInfo -Raw '' -Name 'banc-tcp') }
+	Check 'volumes lisibles' { (Format-CloisonBytes 512) -eq '512 o' -and (Format-CloisonBytes 1536) -eq '1,5 Kio' -and (Format-CloisonBytes 155412480) -eq '148,2 Mio' }
+	$set = Join-Path $tmp 'cfg\interface.json'
+	Check 'paramètres : valeurs par défaut' { $s = Read-CloisonSettings -Path $set; $s.theme -eq 'system' -and $s.close -eq 'tray' -and $s.notifications -eq $true -and $s.journal -eq 'essential' }
+	Check 'paramètres : écrits puis relus' { Save-CloisonSettings -Path $set -Settings ([pscustomobject]@{ theme = 'dark'; close = 'quit'; notifications = $false; journal = 'full' }); $s = Read-CloisonSettings -Path $set; $s.theme -eq 'dark' -and $s.close -eq 'quit' -and $s.notifications -eq $false -and $s.journal -eq 'full' }
+	[System.IO.File]::WriteAllText($set, '{"theme":"violet","close":"quit","notifications":"oui"}')
+	Check 'paramètres : valeurs invalides écartées' { $s = Read-CloisonSettings -Path $set; $s.theme -eq 'system' -and $s.close -eq 'quit' -and $s.notifications -eq $true }
+	[System.IO.File]::WriteAllText($set, 'pas du json')
+	Check 'paramètres : fichier illisible' { (Read-CloisonSettings -Path $set).theme -eq 'system' }
+
 	# --- Fenêtre ---
 	Check 'fenêtre XAML chargée' {
 		$out = & powershell.exe -NoProfile -STA -File (Join-Path $gui 'CloisonInterface.ps1') -SelfTest 2>&1

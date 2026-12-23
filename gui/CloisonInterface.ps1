@@ -1,7 +1,7 @@
 ﻿# SPDX-License-Identifier: BSD-2-Clause
 #
-# Interface de phase zéro du client nomade Windows (ADR-0033, client-windows#4) :
-# PowerShell 5.1 avec WPF et XAML, sans environnement d'exécution à installer.
+# Interface de phase zéro du client nomade Windows, « CloisonOS VPN » (ADR-0033,
+# client-windows#4) : PowerShell 5.1 avec WPF et XAML, sans environnement d'exécution à installer.
 # Processus sans privilège : il pilote le service charon-svc par swanctl.exe (VICI) et, pour
 # un profil en TCP, lance le relais cloison-ikev2-tcpd en mode client.
 #
@@ -22,7 +22,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 
 function Show-Fatal([string]$Message) {
 	if ($SelfTest) { throw $Message }
-	[void][System.Windows.MessageBox]::Show($Message, 'CloisonOS : accès nomade', 'OK', 'Error')
+	[void][System.Windows.MessageBox]::Show($Message, 'CloisonOS VPN', 'OK', 'Error')
 	exit 1
 }
 
@@ -50,7 +50,7 @@ if (-not $SelfTest) {
 	# Une seule interface par session : une seconde instance lancerait un second relais.
 	$script:instance = New-Object System.Threading.Mutex($false, 'Local\CloisonOS-Interface')
 	if (-not $script:instance.WaitOne(0)) {
-		[void][System.Windows.MessageBox]::Show("L'interface CloisonOS est déjà ouverte : son icône est dans la zone de notification (bouclier, près de l'horloge).", 'CloisonOS : accès nomade', 'OK', 'Information')
+		[void][System.Windows.MessageBox]::Show("L'interface CloisonOS est déjà ouverte : son icône est dans la zone de notification (bouclier, près de l'horloge).", 'CloisonOS VPN', 'OK', 'Information')
 		exit 0
 	}
 
@@ -67,60 +67,51 @@ if (-not $SelfTest) {
 
 # --- Fenêtre -------------------------------------------------------------------------------
 $xamlText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'CloisonWindow.xaml'), [System.Text.Encoding]::UTF8)
-$reader = New-Object System.Xml.XmlNodeReader ([xml]$xamlText)
-$window = [Windows.Markup.XamlReader]::Load($reader)
+$window = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$xamlText)))
 $ui = @{}
-foreach ($n in 'ProfileList', 'ProfileDetail', 'StateLight', 'StateText', 'ConnectButton', 'DisconnectButton', 'LogBox', 'AboutButton') {
+foreach ($n in 'LogoIcone', 'NomProduit', 'VersionTexte', 'NavConnexion', 'NavDetails', 'NavParametres', 'NavAPropos',
+	'PageConnexion', 'PageDetails', 'PageParametres', 'PageAPropos', 'Anneau', 'Bouclier', 'EtatTitre', 'EtatSous',
+	'ProfileList', 'ActionButton', 'StepList', 'SessionVide', 'SessionList', 'ProfileDetail', 'LogBox',
+	'ThemeSystem', 'ThemeLight', 'ThemeDark', 'CloseTray', 'CloseQuit', 'NotifyCheck', 'JournalEssential', 'JournalFull',
+	'AboutTitle', 'ComponentList', 'LicenseText', 'SourcesButton') {
 	$ui[$n] = $window.FindName($n)
 	if ($null -eq $ui[$n]) { throw "élément $n absent de CloisonWindow.xaml" }
 }
+$rotation = $window.Resources['Rotation']
+$assets = Join-Path $PSScriptRoot 'assets'
+$shield = New-Object System.Windows.Media.Imaging.BitmapImage ([Uri](Join-Path $assets 'cloison-os-icone-256.png'))
+$ui.LogoIcone.Source = $shield
+$ui.Bouclier.Source = $shield
+$window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([Uri](Join-Path $assets 'cloison-os.ico'))
 
-# --- Fenêtre « À propos et licences » ---------------------------------------------------------
-$aboutXaml = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'CloisonAbout.xaml'), [System.Text.Encoding]::UTF8)
-function New-AboutWindow {
-	$w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$aboutXaml)))
-	$a = @{ Window = $w }
-	foreach ($n in 'AboutTitle', 'ComponentList', 'LicenseText', 'SourcesButton', 'CloseAboutButton') {
-		$a[$n] = $w.FindName($n)
-		if ($null -eq $a[$n]) { throw "élément $n absent de CloisonAbout.xaml" }
-	}
-	$a
+# --- Thèmes --------------------------------------------------------------------------------
+# Couleurs de la marque (docs/brand) : marine #0A1C40, bleu #1746B8, rouge #E3051B.
+$palettes = @{
+	light = @{ Fond = '#F3F5F9'; Rail = '#FBFCFE'; Carte = '#FFFFFF'; Bord = '#E2E7EF'; Texte = '#0A1C40'; Discret = '#5B6B85'
+		Accent = '#1746B8'; NavActif = '#E6EDFB'; Survol = '#EEF2F8'; Piste = '#E6EBF3'; Champ = '#F7F9FC'; Ok = '#1E8E3E'
+		Erreur = '#E3051B'; HaloOk = '#E8F5EC'; HaloAccent = '#EAF0FC'; HaloErreur = '#FDECEE'; SurAccent = '#FFFFFF' }
+	dark = @{ Fond = '#0E1526'; Rail = '#111B30'; Carte = '#16223B'; Bord = '#24324F'; Texte = '#E8EEF9'; Discret = '#93A3BF'
+		Accent = '#5B8CFF'; NavActif = '#1E2D4F'; Survol = '#1B2844'; Piste = '#24324F'; Champ = '#111B30'; Ok = '#3DD07A'
+		Erreur = '#FF4D5E'; HaloOk = '#15362A'; HaloAccent = '#1A2A4D'; HaloErreur = '#3A1820'; SurAccent = '#FFFFFF' }
+}
+$brushConverter = New-Object System.Windows.Media.BrushConverter
+function Get-Brush([string]$Key) { $window.Resources[$Key] }
+
+function Get-SystemTheme {
+	# Réglage « mode des applications » de Windows : 0 = sombre.
+	$v = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue
+	if ($v -and $v.AppsUseLightTheme -eq 0) { 'dark' } else { 'light' }
 }
 
-function Show-About {
-	try {
-		$info = Read-CloisonComponents -Directory $paths.Licenses
-	} catch {
-		[void][System.Windows.MessageBox]::Show("Liste des licences illisible : $($_.Exception.Message)`nLes textes sont dans $($paths.Licenses).", 'CloisonOS : à propos et licences', 'OK', 'Warning')
-		return
+function Set-Theme {
+	$name = if ($settings.theme -eq 'system') { Get-SystemTheme } else { $settings.theme }
+	foreach ($k in $palettes[$name].Keys) {
+		$b = $brushConverter.ConvertFromString($palettes[$name][$k]); $b.Freeze()
+		$window.Resources[$k] = $b
 	}
-	$a = New-AboutWindow
-	$a.AboutTitle.Text = '{0}, version {1}' -f $info.Product, $info.Version
-	$a.ComponentList.ItemsSource = $info.Components
-	$a.ComponentList.add_SelectionChanged({
-		$c = $a.ComponentList.SelectedItem
-		if ($null -eq $c) { return }
-		# Texte borné : un fichier de licence ne dépasse pas quelques dizaines de Kio.
-		$f = Get-Item -LiteralPath $c.Path
-		$a.LicenseText.Text = if ($f.Length -le 1MB) { [System.IO.File]::ReadAllText($c.Path, [System.Text.Encoding]::UTF8) } else { "Fichier trop grand : $($c.Path)" }
-		$a.LicenseText.ScrollToHome()
-	}.GetNewClosure())
-	$a.ComponentList.SelectedIndex = 0
-	$sources = $info.Sources
-	$a.SourcesButton.ToolTip = $sources
-	# Adresse vérifiée par Read-CloisonComponents (versions CloisonOS sur GitHub seulement).
-	$a.SourcesButton.add_Click({ Start-Process $sources }.GetNewClosure())
-	$w = $a.Window
-	$a.CloseAboutButton.add_Click({ $w.Close() }.GetNewClosure())
-	if ($window.IsVisible) { $w.Owner = $window } else { $w.WindowStartupLocation = 'CenterScreen' }
-	[void]$w.ShowDialog()
-}
-
-if ($SelfTest) {
-	$window.Close()
-	[void](New-AboutWindow)
-	Write-Output 'SelfTest : fenêtre chargée'
-	return
+	$state.Theme = $name
+	Update-StateVisual
+	Update-StepList
 }
 
 # --- État partagé --------------------------------------------------------------------------
@@ -135,10 +126,72 @@ $state = @{
 	Readers   = New-Object System.Collections.ArrayList
 	Quitting  = $false
 	LogLines  = New-Object System.Collections.Generic.Queue[string]
+	Progress  = [ordered]@{}   # étape → @{ Status ; Detail }
+	Failure   = ''
+	Info      = $null      # informations de session (Get-TunnelInfo)
+	Theme     = 'light'
+	HideTipShown = $false
+	Spinning  = $false
 }
-$maxLogLines = 500
+$maxLogLines = 800
+$settingsPath = Join-Path $env:APPDATA 'CloisonOS\interface.json'
+$settings = Read-CloisonSettings -Path $settingsPath
 
-function Add-Log([string]$Line) {
+# Étapes du résumé, dans l'ordre. Le DNS s'y ajoutera avec client-windows#12.
+$stepLabels = [ordered]@{ gateway = 'Passerelle jointe'; auth = 'Authentification'; address = 'Adresse attribuée'; tunnel = 'Tunnel établi' }
+$glyphs = @{ done = [string][char]0xE73E; running = [string][char]0xE895; wait = [string][char]0xEA3A; failed = [string][char]0xE711 }
+foreach ($k in $stepLabels.Keys) { $state.Progress[$k] = @{ Status = 'wait'; Detail = '' } }
+
+function Reset-Progress {
+	$state.Progress = [ordered]@{}
+	foreach ($k in $stepLabels.Keys) { $state.Progress[$k] = @{ Status = 'wait'; Detail = '' } }
+	$state.Failure = ''
+	Update-StepList
+}
+
+function Update-StepList {
+	$items = foreach ($k in $stepLabels.Keys) {
+		$p = $state.Progress[$k]
+		if ($null -eq $p) { $p = @{ Status = 'wait'; Detail = '' } }
+		$color = switch ($p.Status) { 'done' { 'Ok' } 'running' { 'Accent' } 'failed' { 'Erreur' } default { 'Discret' } }
+		[pscustomobject]@{
+			Glyph   = $glyphs[$p.Status]
+			Couleur = Get-Brush $color
+			Libelle = $stepLabels[$k]
+			Detail  = $p.Detail
+			Graisse = if ($p.Status -eq 'running') { [System.Windows.FontWeights]::SemiBold } else { [System.Windows.FontWeights]::Normal }
+		}
+	}
+	$ui.StepList.ItemsSource = @($items)
+}
+
+function Set-Progress([string]$Step, [string]$Status, [string]$Detail) {
+	$p = $state.Progress[$Step]
+	if ($null -eq $p) { return }
+	if ($Detail) { $p.Detail = $Detail }
+	if ($p.Status -eq 'done' -and $Status -eq 'running') { Update-StepList; return }
+	$p.Status = $Status
+	if ($Status -eq 'done') {
+		# Étape suivante : en cours, sauf si déjà faite.
+		$keys = @($stepLabels.Keys); $i = [array]::IndexOf($keys, $Step)
+		if ($i -ge 0 -and $i + 1 -lt $keys.Count -and $state.Progress[$keys[$i + 1]].Status -eq 'wait') { $state.Progress[$keys[$i + 1]].Status = 'running' }
+	}
+	if ($Status -eq 'failed') { $state.Failure = "$($stepLabels[$Step]) : $Detail" }
+	Update-StepList
+	Update-StateVisual
+}
+
+function Update-ConnectionSteps([string]$Line) {
+	if ($state.Current -ne 'Connecting') { return }
+	$e = Get-ConnectionEvent -Line $Line
+	if ($e) { Set-Progress $e.Step $e.Status $e.Detail }
+}
+
+# --- Journal -------------------------------------------------------------------------------
+function Add-Log([string]$Line, [switch]$Service) {
+	# Lignes du journal du service : en mode « Essentiel », seules les étapes IKE, la
+	# configuration et le réseau du poste sont affichées.
+	if ($Service -and $settings.journal -eq 'essential' -and $Line -notmatch '\[(IKE|CFG|KNL)\]') { return }
 	$state.LogLines.Enqueue("$(Get-Date -Format 'HH:mm:ss')  $Line")
 	while ($state.LogLines.Count -gt $maxLogLines) { [void]$state.LogLines.Dequeue() }
 	$ui.LogBox.Text = ($state.LogLines.ToArray() -join "`r`n")
@@ -147,16 +200,16 @@ function Add-Log([string]$Line) {
 
 # Lecture des sorties sans bloquer la fenêtre : une lecture asynchrone par flux, relevée par
 # la minuterie de l'interface (pas de fil supplémentaire, pas d'événement hors du fil WPF).
-function Watch-Stream($Process, [string]$Stream, [string]$Prefix) {
+function Watch-Stream($Process, [string]$Stream, [string]$Prefix, [string]$Kind = 'step') {
 	$r = if ($Stream -eq 'out') { $Process.StandardOutput } else { $Process.StandardError }
-	[void]$state.Readers.Add(@{ Reader = $r; Task = $r.ReadLineAsync(); Prefix = $Prefix; Sink = $null })
+	[void]$state.Readers.Add(@{ Reader = $r; Task = $r.ReadLineAsync(); Prefix = $Prefix; Sink = $null; Kind = $Kind })
 }
 
 function Watch-Capture($Process) {
 	# Sortie capturée en mémoire (interrogation de l'état), pas dans le journal.
 	$sb = New-Object System.Text.StringBuilder
-	[void]$state.Readers.Add(@{ Reader = $Process.StandardOutput; Task = $Process.StandardOutput.ReadLineAsync(); Prefix = $null; Sink = $sb })
-	[void]$state.Readers.Add(@{ Reader = $Process.StandardError; Task = $Process.StandardError.ReadLineAsync(); Prefix = $null; Sink = (New-Object System.Text.StringBuilder) })
+	[void]$state.Readers.Add(@{ Reader = $Process.StandardOutput; Task = $Process.StandardOutput.ReadLineAsync(); Prefix = $null; Sink = $sb; Kind = 'capture' })
+	[void]$state.Readers.Add(@{ Reader = $Process.StandardError; Task = $Process.StandardError.ReadLineAsync(); Prefix = $null; Sink = (New-Object System.Text.StringBuilder); Kind = 'capture' })
 	return $sb
 }
 
@@ -165,33 +218,114 @@ function Update-Readers {
 		while ($e.Task.IsCompleted) {
 			$line = $e.Task.Result
 			if ($null -eq $line) { $state.Readers.Remove($e); break }
-			if ($e.Sink) { [void]$e.Sink.AppendLine($line) } elseif ($line.Trim()) { Add-Log "$($e.Prefix)$line" }
+			if ($e.Sink) { [void]$e.Sink.AppendLine($line) }
+			elseif ($line.Trim()) {
+				if ($e.Kind -ne 'service') { Update-ConnectionSteps $line }
+				Add-Log "$($e.Prefix)$line" -Service:($e.Kind -eq 'service')
+			}
 			$e.Task = $e.Reader.ReadLineAsync()
 		}
 	}
 }
 
-function Set-State([string]$New) {
-	$state.Current = $New
-	$label, $color = switch ($New) {
-		'Connected'  { 'Connecté', 'ForestGreen' }
-		'Connecting' { 'Connexion en cours', 'DarkOrange' }
-		'Error'      { 'Erreur (voir le journal)', 'Firebrick' }
-		default      { 'Déconnecté', 'Gray' }
+# --- État et affichage ---------------------------------------------------------------------
+function Format-Duration([long]$Seconds) {
+	$t = [TimeSpan]::FromSeconds($Seconds)
+	'{0:00}:{1:00}:{2:00}' -f [math]::Floor($t.TotalHours), $t.Minutes, $t.Seconds
+}
+
+function Set-Ring([double]$Degrees) {
+	# Anneau de progression : arc de $Degrees degrés depuis le haut (0 : aucun, 360 : complet).
+	if ($Degrees -le 0) { $ui.Anneau.Data = $null; return }
+	if ($Degrees -ge 360) { $ui.Anneau.Data = [System.Windows.Media.Geometry]::Parse('M 95,5 A 90,90 0 1 1 94.99,5'); return }
+	$rad = ($Degrees - 90) * [Math]::PI / 180
+	$inv = [Globalization.CultureInfo]::InvariantCulture
+	$big = if ($Degrees -gt 180) { 1 } else { 0 }
+	$ui.Anneau.Data = [System.Windows.Media.Geometry]::Parse(('M 95,5 A 90,90 0 {0} 1 {1},{2}' -f $big, (95 + 90 * [Math]::Cos($rad)).ToString($inv), (95 + 90 * [Math]::Sin($rad)).ToString($inv)))
+}
+
+function Update-StateVisual {
+	$res = $window.Resources
+	switch ($state.Current) {
+		'Connecting' {
+			$color = 'Accent'; $halo = 'HaloAccent'; Set-Ring 250
+			$ui.EtatTitre.Text = 'Connexion en cours…'
+			$running = @($stepLabels.Keys | Where-Object { $state.Progress[$_].Status -eq 'running' }) | Select-Object -First 1
+			$ui.EtatSous.Text = if ($running) { "$($stepLabels[$running])…" } else { 'Préparation' }
+			$ui.ActionButton.Content = 'Annuler'
+			$ui.ActionButton.Background = $res['Accent']; $ui.ActionButton.Foreground = $res['SurAccent']; $ui.ActionButton.BorderBrush = $res['Accent']
+			if (-not $state.Spinning) { $rotation.Begin($window, $true); $state.Spinning = $true }
+		}
+		'Connected' {
+			$color = 'Ok'; $halo = 'HaloOk'; Set-Ring 360
+			$ui.EtatTitre.Text = 'Protégé'
+			$ui.EtatSous.Text = if ($state.Info) { "Tunnel chiffré actif depuis $(Format-Duration $state.Info.Established)" } else { 'Tunnel chiffré actif' }
+			$ui.ActionButton.Content = 'Se déconnecter'
+			$ui.ActionButton.Background = $res['Champ']; $ui.ActionButton.Foreground = $res['Erreur']; $ui.ActionButton.BorderBrush = $res['Bord']
+			if ($state.Spinning) { $rotation.Stop($window); $state.Spinning = $false }
+		}
+		'Error' {
+			$color = 'Erreur'; $halo = 'HaloErreur'; Set-Ring 360
+			$ui.EtatTitre.Text = 'Échec de la connexion'
+			$ui.EtatSous.Text = if ($state.Failure) { "$($state.Failure). Détails dans « Détails et journal »." } else { 'Détails dans « Détails et journal ».' }
+			$ui.ActionButton.Content = 'Réessayer'
+			$ui.ActionButton.Background = $res['Accent']; $ui.ActionButton.Foreground = $res['SurAccent']; $ui.ActionButton.BorderBrush = $res['Accent']
+			if ($state.Spinning) { $rotation.Stop($window); $state.Spinning = $false }
+		}
+		default {
+			$color = 'Discret'; $halo = 'Champ'; Set-Ring 0
+			$ui.EtatTitre.Text = 'Non connecté'
+			$ui.EtatSous.Text = if ($null -eq $ui.ProfileList.SelectedItem) { 'Aucun profil importé.' } else { 'Choisissez un profil, puis connectez-vous.' }
+			$ui.ActionButton.Content = 'Se connecter'
+			$ui.ActionButton.Background = $res['Accent']; $ui.ActionButton.Foreground = $res['SurAccent']; $ui.ActionButton.BorderBrush = $res['Accent']
+			if ($state.Spinning) { $rotation.Stop($window); $state.Spinning = $false }
+		}
 	}
-	$ui.StateText.Text = $label
-	$ui.StateLight.Fill = [System.Windows.Media.Brushes]::$color
-	$notify.Text = "CloisonOS : $label"
+	$res['EtatCouleur'] = $res[$color]
+	$res['Halo'] = $res[$halo]
+}
+
+function Set-State([string]$New) {
+	$old = $state.Current
+	$state.Current = $New
+	if ($New -ne 'Connected') { $state.Info = $null; Update-Session }
+	Update-StateVisual
+	Update-TrayIcon
 	Update-Buttons
+	if ($settings.notifications -and $old -ne $New) {
+		if ($New -eq 'Connected') { $notify.ShowBalloonTip(4000, 'CloisonOS VPN : protégé', "Tunnel établi ($($ui.ProfileList.SelectedItem.Name)).", 'Info') }
+		elseif ($New -eq 'Disconnected' -and $old -eq 'Connected') { $notify.ShowBalloonTip(4000, 'CloisonOS VPN', 'Déconnecté.', 'Info') }
+		elseif ($New -eq 'Error') { $notify.ShowBalloonTip(5000, 'CloisonOS VPN : échec', 'La connexion a échoué. Détails dans « Détails et journal ».', 'Warning') }
+	}
 }
 
 function Update-Buttons {
 	$hasProfile = $null -ne $ui.ProfileList.SelectedItem
-	$ui.ConnectButton.IsEnabled = $hasProfile -and -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
-	$ui.DisconnectButton.IsEnabled = -not $state.Busy -and $state.Current -in 'Connected', 'Connecting'
+	$ui.ActionButton.IsEnabled = switch ($state.Current) {
+		'Connected' { -not $state.Busy }
+		'Connecting' { $true }   # « Annuler » reste possible pendant la connexion
+		default { $hasProfile -and -not $state.Busy }
+	}
 	$ui.ProfileList.IsEnabled = -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
-	$menuConnect.Enabled = $ui.ConnectButton.IsEnabled
-	$menuDisconnect.Enabled = $ui.DisconnectButton.IsEnabled
+	$menuConnect.Enabled = $hasProfile -and -not $state.Busy -and $state.Current -in 'Disconnected', 'Error'
+	$menuDisconnect.Enabled = $state.Current -in 'Connected', 'Connecting'
+}
+
+function Update-Session {
+	$i = $state.Info
+	if ($null -eq $i) { $ui.SessionList.ItemsSource = $null; $ui.SessionVide.Visibility = 'Visible'; return }
+	$p = $ui.ProfileList.SelectedItem
+	$v4 = @($i.Vips | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' }) | Select-Object -First 1
+	$rows = @(
+		@('Passerelle', $(if ($p) { $p.Gateway } else { $i.RemoteId })),
+		@('Adresse', $(if ($v4) { $v4 } else { ($i.Vips -join ', ') })),
+		@('Réseaux', ($i.RemoteTs -join ', ')),
+		@('Chiffrement', $i.Suite),
+		@('Reçu', (Format-CloisonBytes $i.BytesIn)),
+		@('Envoyé', (Format-CloisonBytes $i.BytesOut))
+	)
+	$ui.SessionList.ItemsSource = @($rows | ForEach-Object { [pscustomobject]@{ Cle = $_[0]; Valeur = $_[1] } })
+	$ui.SessionVide.Visibility = 'Collapsed'
 }
 
 function Invoke-Swanctl([string[]]$Arguments) {
@@ -220,7 +354,7 @@ function Show-ProfileDetail {
 	$p = $ui.ProfileList.SelectedItem
 	if ($null -eq $p) { $ui.ProfileDetail.Text = 'Aucun profil importé (tools\Import-CloisonProfile.ps1, en administrateur).'; return }
 	$t = if ($p.Transport -eq 'tcp') { "TCP, port $($p.TcpPort), par le relais local" } else { 'UDP' }
-	$ui.ProfileDetail.Text = "Passerelle $($p.Gateway) ; transport $t ; réseaux : $($p.RemoteTs -join ', ')."
+	$ui.ProfileDetail.Text = "Profil $($p.Name) : passerelle $($p.Gateway) ; transport $t ; réseaux : $($p.RemoteTs -join ', ')."
 }
 
 # --- Connexion et déconnexion --------------------------------------------------------------
@@ -252,6 +386,11 @@ function Update-Step {
 		$state.Steps.Clear()
 		$state.Busy = $false
 		Stop-Relay
+		if ($state.Current -eq 'Connecting') {
+			# Étape en cours marquée en échec si aucune ligne ne l'a déjà fait.
+			$running = @($stepLabels.Keys | Where-Object { $state.Progress[$_].Status -eq 'running' }) | Select-Object -First 1
+			if ($running -and -not $state.Failure) { Set-Progress $running 'failed' 'voir le journal' }
+		}
 		Set-State 'Error'
 		return
 	}
@@ -263,8 +402,8 @@ function Start-Relay($p) {
 	$gw = if ($p.Gateway -match ':') { "[$($p.Gateway)]:$($p.TcpPort)" } else { "$($p.Gateway):$($p.TcpPort)" }
 	Add-Log "Relais TCP : 127.0.0.1:$RelayPort vers $gw"
 	$state.Relay = Start-CloisonProcess -FilePath $paths.Relay -Arguments @('client', '--listen', "127.0.0.1:$RelayPort", '--gateway', $gw)
-	Watch-Stream $state.Relay 'out' 'relais : '
-	Watch-Stream $state.Relay 'err' 'relais : '
+	Watch-Stream $state.Relay 'out' 'relais : ' 'relay'
+	Watch-Stream $state.Relay 'err' 'relais : ' 'relay'
 }
 
 function Stop-ChildProcess($Process) {
@@ -291,17 +430,36 @@ function Connect-Profile {
 	)
 	if ($p.Transport -eq 'tcp') { $steps += , ({ Start-Relay $ui.ProfileList.SelectedItem }) }
 	$steps += , @('--initiate', '--child', $p.Name, '--timeout', '30')
+	Reset-Progress
+	$state.Progress['gateway'].Status = 'running'
+	$state.Progress['gateway'].Detail = if ($p.Transport -eq 'tcp') { "TCP, $($p.Gateway):$($p.TcpPort)" } else { "UDP, $($p.Gateway)" }
 	Set-State 'Connecting'
+	Update-StepList
 	Start-Steps $steps
 }
 
 function Disconnect-Profile([switch]$ThenQuit) {
+	# Pendant une connexion : l'étape en cours est arrêtée (« Annuler »).
+	if ($state.Busy -and $state.Step) { Stop-ChildProcess $state.Step; $state.Step = $null; $state.Steps.Clear(); $state.Busy = $false }
 	$p = $ui.ProfileList.SelectedItem
 	$steps = @()
 	if ($p) { $steps += , @('--terminate', '--ike', $p.Name, '--timeout', '10') }
-	$steps += , ({ Stop-Relay })
+	$steps += , ({ Stop-Relay; Reset-Progress; Set-State 'Disconnected' })
 	if ($ThenQuit) { $steps += , ({ $state.Quitting = $true; $window.Close() }) }
 	Start-Steps $steps
+}
+
+function Invoke-Action {
+	switch ($state.Current) {
+		'Connected' { Disconnect-Profile }
+		'Connecting' { Add-Log 'Connexion annulée.'; Disconnect-Profile }
+		default { Connect-Profile }
+	}
+}
+
+function Exit-Interface {
+	if ($state.Current -in 'Connected', 'Connecting') { Disconnect-Profile -ThenQuit }
+	else { $state.Quitting = $true; $window.Close() }
 }
 
 # --- Interrogations périodiques ------------------------------------------------------------
@@ -316,8 +474,14 @@ function Update-Poll {
 			$s = Get-TunnelState -Raw $raw -Name $p.Name
 			if ($s -ne $state.Current) {
 				if ($s -eq 'Disconnected' -and $state.Current -eq 'Connected') { Add-Log 'Tunnel fermé.'; Stop-Relay }
+				if ($s -eq 'Connected') { foreach ($k in $stepLabels.Keys) { if ($state.Progress[$k].Status -ne 'done') { $state.Progress[$k].Status = 'done' } }; Update-StepList }
 				Set-State $s
 			}
+		}
+		if ($state.Current -eq 'Connected') {
+			$state.Info = Get-TunnelInfo -Raw $raw -Name $p.Name
+			Update-Session
+			Update-StateVisual
 		}
 		# Relais TCP arrêté pendant une connexion : le tunnel ne peut plus passer.
 		if ($p -and $p.Transport -eq 'tcp' -and $state.Current -eq 'Connected' -and ($null -eq $state.Relay -or $state.Relay.HasExited)) {
@@ -335,52 +499,155 @@ function Update-LogStream {
 	# « swanctl --log » relaie le journal du service ; relancé si le service redémarre.
 	if ($state.Log -and -not $state.Log.HasExited) { return }
 	$state.Log = Invoke-Swanctl @('--log')
-	Watch-Stream $state.Log 'out' ''
-	Watch-Stream $state.Log 'err' ''
+	Watch-Stream $state.Log 'out' '' 'service'
+	Watch-Stream $state.Log 'err' '' 'service'
 }
 
-# --- Barre des tâches ----------------------------------------------------------------------
+# --- Pages ---------------------------------------------------------------------------------
+function Show-Page([string]$Name) {
+	foreach ($n in 'PageConnexion', 'PageDetails', 'PageParametres', 'PageAPropos') {
+		$ui[$n].Visibility = if ($n -eq $Name) { 'Visible' } else { 'Collapsed' }
+	}
+	if ($Name -eq 'PageAPropos') { Show-About }
+}
+
+function Show-About {
+	if ($ui.ComponentList.ItemsSource) { return }
+	try {
+		$info = Read-CloisonComponents -Directory $paths.Licenses
+	} catch {
+		$ui.AboutTitle.Text = "Liste des licences illisible : $($_.Exception.Message). Les textes sont dans $($paths.Licenses)."
+		$ui.SourcesButton.IsEnabled = $false
+		return
+	}
+	$ui.AboutTitle.Text = 'CloisonOS VPN, version {0}' -f $info.Version
+	$ui.ComponentList.ItemsSource = $info.Components
+	$ui.ComponentList.SelectedIndex = 0
+	$script:sourcesUrl = $info.Sources
+	$ui.SourcesButton.ToolTip = $info.Sources
+}
+
+function Show-License {
+	$c = $ui.ComponentList.SelectedItem
+	if ($null -eq $c) { return }
+	# Texte borné : un fichier de licence ne dépasse pas quelques dizaines de Kio.
+	$f = Get-Item -LiteralPath $c.Path
+	$ui.LicenseText.Text = if ($f.Length -le 1MB) { [System.IO.File]::ReadAllText($c.Path, [System.Text.Encoding]::UTF8) } else { "Fichier trop grand : $($c.Path)" }
+	$ui.LicenseText.ScrollToHome()
+}
+
+# --- Paramètres ----------------------------------------------------------------------------
+function Show-Settings {
+	$ui.ThemeSystem.IsChecked = $settings.theme -eq 'system'
+	$ui.ThemeLight.IsChecked = $settings.theme -eq 'light'
+	$ui.ThemeDark.IsChecked = $settings.theme -eq 'dark'
+	$ui.CloseTray.IsChecked = $settings.close -eq 'tray'
+	$ui.CloseQuit.IsChecked = $settings.close -eq 'quit'
+	$ui.NotifyCheck.IsChecked = [bool]$settings.notifications
+	$ui.JournalEssential.IsChecked = $settings.journal -eq 'essential'
+	$ui.JournalFull.IsChecked = $settings.journal -eq 'full'
+}
+
+function Set-Setting([string]$Key, $Value) {
+	if ($settings.$Key -eq $Value) { return }
+	$settings.$Key = $Value
+	try { Save-CloisonSettings -Path $settingsPath -Settings $settings } catch { Add-Log "Paramètres non enregistrés : $($_.Exception.Message)" }
+	if ($Key -eq 'theme') { Set-Theme }
+}
+
+# --- Zone de notification ------------------------------------------------------------------
+# Icône CloisonOS et pastille de couleur selon l'état ; quatre icônes créées une fois.
+Add-Type -AssemblyName System.Drawing
+$baseIcon = New-Object System.Drawing.Icon ((Join-Path $assets 'cloison-os.ico'), 32, 32)
+function New-StateIcon([string]$Color) {
+	$bmp = New-Object System.Drawing.Bitmap 32, 32
+	$g = [System.Drawing.Graphics]::FromImage($bmp)
+	$g.SmoothingMode = 'AntiAlias'
+	$g.DrawIcon($baseIcon, (New-Object System.Drawing.Rectangle 0, 0, 32, 32))
+	if ($Color) {
+		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), 17, 17, 15, 15)
+		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), 19, 19, 11, 11)
+	}
+	$g.Dispose()
+	[System.Drawing.Icon]::FromHandle($bmp.GetHicon())
+}
+$trayIcons = @{
+	Disconnected = New-StateIcon ''
+	Connecting   = New-StateIcon '#F5A623'
+	Connected    = New-StateIcon '#1E8E3E'
+	Error        = New-StateIcon '#E3051B'
+}
 $notify = New-Object System.Windows.Forms.NotifyIcon
-$notify.Icon = [System.Drawing.SystemIcons]::Shield
-$notify.Text = 'CloisonOS'
+$notify.Icon = $trayIcons.Disconnected
+$notify.Text = 'CloisonOS VPN'
+function Update-TrayIcon {
+	$notify.Icon = $trayIcons[$state.Current]
+	$label = switch ($state.Current) { 'Connected' { 'protégé' } 'Connecting' { 'connexion en cours' } 'Error' { 'échec' } default { 'non connecté' } }
+	$notify.Text = "CloisonOS VPN : $label"
+}
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $menuOpen = $menu.Items.Add('Ouvrir')
-$menuConnect = $menu.Items.Add('Connecter')
-$menuDisconnect = $menu.Items.Add('Déconnecter')
+$menuConnect = $menu.Items.Add('Se connecter')
+$menuDisconnect = $menu.Items.Add('Se déconnecter')
 $menuAbout = $menu.Items.Add('À propos et licences')
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $menuQuit = $menu.Items.Add('Quitter')
 $notify.ContextMenuStrip = $menu
-$notify.Visible = $true
 
+if ($SelfTest) {
+	# Contrôles sans fenêtre : thèmes, états, étapes et pages se construisent sans erreur.
+	foreach ($t in 'light', 'dark') {
+		$settings.theme = $t; Set-Theme
+		Reset-Progress; Set-Progress 'gateway' 'done' 'TCP, passerelle:443'; Set-Progress 'auth' 'failed' 'test'
+		foreach ($s in 'Disconnected', 'Connecting', 'Connected', 'Error') { $state.Current = $s; Update-StateVisual }
+	}
+	foreach ($pg in 'PageConnexion', 'PageDetails', 'PageParametres') { Show-Page $pg }
+	Show-Settings
+	$window.Close()
+	$notify.Dispose()
+	Write-Output 'SelfTest : fenêtre chargée'
+	return
+}
+
+$notify.Visible = $true
 $showWindow = { $window.Show(); $window.WindowState = 'Normal'; [void]$window.Activate() }
 $notify.add_DoubleClick($showWindow)
 $menuOpen.add_Click($showWindow)
 $menuConnect.add_Click({ Connect-Profile })
-$menuDisconnect.add_Click({ Disconnect-Profile })
-$menuAbout.add_Click({ Show-About })
-$menuQuit.add_Click({
-	if ($state.Current -in 'Connected', 'Connecting') { Disconnect-Profile -ThenQuit }
-	else { $state.Quitting = $true; $window.Close() }
-})
+$menuDisconnect.add_Click({ Invoke-Action })
+$menuAbout.add_Click({ & $showWindow; $ui.NavAPropos.IsChecked = $true })
+$menuQuit.add_Click({ Exit-Interface })
 
 # --- Événements de la fenêtre --------------------------------------------------------------
-$ui.ConnectButton.add_Click({ Connect-Profile })
-$ui.DisconnectButton.add_Click({ Disconnect-Profile })
-$ui.AboutButton.add_Click({ Show-About })
-$ui.ProfileList.add_SelectionChanged({ Show-ProfileDetail; Set-State 'Disconnected' })
+$ui.ActionButton.add_Click({ Invoke-Action })
+$ui.ProfileList.add_SelectionChanged({ Show-ProfileDetail; Reset-Progress; Set-State 'Disconnected' })
+$ui.NavConnexion.add_Checked({ Show-Page 'PageConnexion' })
+$ui.NavDetails.add_Checked({ Show-Page 'PageDetails' })
+$ui.NavParametres.add_Checked({ Show-Page 'PageParametres' })
+$ui.NavAPropos.add_Checked({ Show-Page 'PageAPropos' })
+$ui.ComponentList.add_SelectionChanged({ Show-License })
+# Adresse vérifiée par Read-CloisonComponents (versions CloisonOS sur GitHub seulement).
+$ui.SourcesButton.add_Click({ if ($script:sourcesUrl) { Start-Process $script:sourcesUrl } })
+$ui.ThemeSystem.add_Checked({ Set-Setting 'theme' 'system' })
+$ui.ThemeLight.add_Checked({ Set-Setting 'theme' 'light' })
+$ui.ThemeDark.add_Checked({ Set-Setting 'theme' 'dark' })
+$ui.CloseTray.add_Checked({ Set-Setting 'close' 'tray' })
+$ui.CloseQuit.add_Checked({ Set-Setting 'close' 'quit' })
+$ui.NotifyCheck.add_Click({ Set-Setting 'notifications' ([bool]$ui.NotifyCheck.IsChecked) })
+$ui.JournalEssential.add_Checked({ Set-Setting 'journal' 'essential' })
+$ui.JournalFull.add_Checked({ Set-Setting 'journal' 'full' })
 
-# Fermer la fenêtre la range dans la barre des tâches ; « Quitter » arrête l'interface.
+# La croix range la fenêtre (ou quitte, selon les paramètres) ; « Quitter » arrête l'interface.
 $window.add_Closing({
 	# $args[1] : CancelEventArgs de l'événement Closing.
-	if (-not $state.Quitting) {
-		$args[1].Cancel = $true
-		$window.Hide()
-		# La croix range la fenêtre : le dire la première fois, sinon l'utilisateur croit avoir quitté.
-		if (-not $state.HideTipShown) {
-			$state.HideTipShown = $true
-			$notify.ShowBalloonTip(8000, 'CloisonOS reste actif', "L'interface continue dans la zone de notification. Pour la quitter : clic droit sur le bouclier, puis « Quitter ».", 'Info')
-		}
+	if ($state.Quitting) { return }
+	$args[1].Cancel = $true
+	if ($settings.close -eq 'quit') { Exit-Interface; return }
+	$window.Hide()
+	# La croix range la fenêtre : le dire la première fois, sinon l'utilisateur croit avoir quitté.
+	if (-not $state.HideTipShown) {
+		$state.HideTipShown = $true
+		$notify.ShowBalloonTip(8000, 'CloisonOS VPN reste actif', "L'interface continue dans la zone de notification. Pour la quitter : clic droit sur le bouclier, puis « Quitter ». Réglable dans les Paramètres.", 'Info')
 	}
 })
 
@@ -393,16 +660,22 @@ $timer.add_Tick({
 		Update-Step
 		$script:tick++
 		if ($script:tick % 4 -eq 0) { Update-Poll; Update-LogStream }
+		# Thème « Système » : suit un changement de Windows en cours de session.
+		if ($script:tick % 10 -eq 0 -and $settings.theme -eq 'system' -and (Get-SystemTheme) -ne $state.Theme) { Set-Theme }
 	} catch {
 		Add-Log "Erreur interne : $($_.Exception.Message)"
 	}
 })
 
 # --- Démarrage -----------------------------------------------------------------------------
+Set-Theme
+Show-Settings
+try { $ui.VersionTexte.Text = 'Version ' + (Read-CloisonComponents -Directory $paths.Licenses).Version } catch { $ui.VersionTexte.Text = '' }
 $profiles = Get-Profiles
 $ui.ProfileList.ItemsSource = $profiles
 if ($profiles.Count -gt 0) { $ui.ProfileList.SelectedIndex = 0 }
 Show-ProfileDetail
+Reset-Progress
 Set-State 'Disconnected'
 Add-Log "Interface démarrée ; $($profiles.Count) profil(s)."
 Update-LogStream
@@ -413,6 +686,7 @@ try {
 	$app.ShutdownMode = 'OnExplicitShutdown'
 	$window.add_Closed({ $app.Shutdown() })
 	$window.Show()
+	[void]$window.Activate()
 	[void]$app.Run()
 } finally {
 	$timer.Stop()
