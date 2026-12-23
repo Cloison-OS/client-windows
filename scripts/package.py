@@ -207,7 +207,19 @@ def wxs(tree, version):
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description={quoteattr(PRODUCT + " " + version)}/>
     <Media Id="1" Cabinet="cloisonos.cab" EmbedCab="yes"/>
-    <MajorUpgrade DowngradeErrorMessage="Une version plus récente est déjà installée."/>
+    <!-- Mise à jour : l'ancienne version est retirée APRÈS l'installation de la nouvelle
+         (RemoveExistingProducts après InstallExecute), sinon son service est supprimé puis
+         recréé sous le même nom, « marqué pour suppression », et ne démarre pas (erreur 1920,
+         constatée en VM). Même numéro MSI accepté (pré-versions 0.0.1-rc.N) ; version plus
+         récente déjà installée : refus. wixl ne connaît pas MajorUpgrade/@Schedule. -->
+    <Upgrade Id="{UPGRADE_CODE}">
+      <UpgradeVersion Minimum="0.0.0" Maximum="{msi_version}" IncludeMinimum="yes" IncludeMaximum="yes" Property="CLOISON_PRECEDENTE" MigrateFeatures="yes"/>
+      <UpgradeVersion Minimum="{msi_version}" IncludeMinimum="no" OnlyDetect="yes" Property="CLOISON_PLUS_RECENTE"/>
+    </Upgrade>
+    <Condition Message="Une version plus récente est déjà installée.">NOT CLOISON_PLUS_RECENTE</Condition>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallExecute"/>
+    </InstallExecuteSequence>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="CloisonOS">{dir_xml("")}</Directory>

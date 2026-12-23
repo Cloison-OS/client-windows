@@ -9,8 +9,9 @@
 set -eu
 
 HELPERS_URL=https://github.com/Cloison-OS/helpers.git
-# Commit de helpers dont le relais est livré (fusion de helpers#7, 2026-12-22).
-HELPERS_COMMIT=a69ea03dddafbffa171f25016171b9a989c6231e
+# Commit de helpers dont le relais est livré (fusion de helpers#11, 2026-12-23 : source
+# distincte, limites des sessions, Capsicum côté serveur, lecture tamponnée).
+HELPERS_COMMIT=de27636bfe30036239e14abfbb1bd70d2a9e09ef
 TARGET=x86_64-pc-windows-gnu
 
 ROOT=$(pwd)/build
