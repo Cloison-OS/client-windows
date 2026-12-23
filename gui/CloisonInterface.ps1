@@ -675,17 +675,22 @@ function Set-Setting([string]$Key, $Value) {
 }
 
 # --- Zone de notification ------------------------------------------------------------------
-# Icône CloisonOS et pastille de couleur selon l'état ; quatre icônes créées une fois.
+# Icône CloisonOS simplifiée (kit de marque : 48 px et moins) et pastille de couleur selon
+# l'état ; quatre icônes créées une fois, à la taille des petites icônes de Windows, sur un
+# fond explicitement transparent (sinon les pixels non dessinés sont quelconques).
 Add-Type -AssemblyName System.Drawing
-$baseIcon = New-Object System.Drawing.Icon ((Join-Path $assets 'cloison-os.ico'), 32, 32)
+$trayPng = [System.Drawing.Image]::FromFile((Join-Path $assets 'cloison-os-icone-32.png'))
 function New-StateIcon([string]$Color) {
-	$bmp = New-Object System.Drawing.Bitmap 32, 32
+	$size = [Math]::Max(16, [System.Windows.Forms.SystemInformation]::SmallIconSize.Width)
+	$bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
-	$g.SmoothingMode = 'AntiAlias'
-	$g.DrawIcon($baseIcon, (New-Object System.Drawing.Rectangle 0, 0, 32, 32))
+	$g.Clear([System.Drawing.Color]::Transparent)
+	$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
+	$g.DrawImage($trayPng, 0, 0, $size, $size)
 	if ($Color) {
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), 17, 17, 15, 15)
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), 19, 19, 11, 11)
+		$d = [int]($size * 0.5); $o = $size - $d; $b = [Math]::Max(1, [int]($d * 0.18))
+		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), $o, $o, $d, $d)
+		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), $o + $b, $o + $b, $d - 2 * $b, $d - 2 * $b)
 	}
 	$g.Dispose()
 	[System.Drawing.Icon]::FromHandle($bmp.GetHicon())

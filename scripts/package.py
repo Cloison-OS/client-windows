@@ -43,7 +43,8 @@ NS = uuid.UUID("0c7e2f3a-9b1d-4e8f-a6c5-d4b3a2f1e0c9")
 BINARIES = ["charon-svc.exe", "swanctl.exe", "libcrypto-3-x64.dll", "wintun.dll",
             "cloison-ikev2-tcpd.exe"]
 GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml",
-       "gui/assets/cloison-os-icone-256.png", "gui/assets/cloison-os.ico"]
+       "gui/assets/cloison-os-icone-256.png", "gui/assets/cloison-os-icone-32.png",
+       "gui/assets/cloison-os.ico"]
 TOOLS = ["tools/Import-CloisonProfile.ps1", "tools/Remove-CloisonProfile.ps1"]
 ZIP_ONLY = ["tools/Install-CloisonOS.ps1", "tools/Uninstall-CloisonOS.ps1"]
 
@@ -96,9 +97,7 @@ def components(version):
              "version": "helpers " + helpers_commit(), "license": "BSD-2-Clause",
              "file": "cloison-ikev2-tcpd.txt"},
             {"name": "strongSwan (charon-svc, swanctl), avec correctifs", "version": STRONGSWAN,
-             "license": "GPL-2.0-or-later", "file": "strongSwan-GPL-2.0.txt"},
-            {"name": "strongSwan : avis de licence", "version": STRONGSWAN,
-             "license": "GPL-2.0-or-later", "file": "strongSwan-LICENSE.txt"},
+             "license": "GPL-2.0-or-later", "file": "strongSwan.txt"},
             {"name": "OpenSSL (libcrypto)", "version": OPENSSL, "license": "Apache-2.0",
              "file": "OpenSSL-Apache-2.0.txt"},
             {"name": "Wintun (pilote, DLL signée non modifiée)", "version": WINTUN,
@@ -114,8 +113,6 @@ def licenses(dest, version):
     pairs = [
         (os.path.join(ROOT, "LICENSE"), "CloisonOS-client-windows.txt"),
         (os.path.join(src, "helpers", "LICENSE"), "cloison-ikev2-tcpd.txt"),
-        (os.path.join(swan, "COPYING"), "strongSwan-GPL-2.0.txt"),
-        (os.path.join(swan, "LICENSE"), "strongSwan-LICENSE.txt"),
         (os.path.join(src, f"openssl-{OPENSSL}", "LICENSE.txt"), "OpenSSL-Apache-2.0.txt"),
         (os.path.join(src, "wintun", "LICENSE.txt"), "Wintun.txt"),
     ]
@@ -124,8 +121,18 @@ def licenses(dest, version):
         if not os.path.isfile(s):
             fail(f"licence absente : {s}")
         shutil.copyfile(s, os.path.join(dest, d))
+    # strongSwan : un seul texte, l'avis de licence suivi de la GPLv2 complète.
+    parts = []
+    for f in ("LICENSE", "COPYING"):
+        src_f = os.path.join(swan, f)
+        if not os.path.isfile(src_f):
+            fail(f"licence absente : {src_f}")
+        with open(src_f, encoding="utf-8", errors="strict") as fh:
+            parts.append(fh.read().rstrip("\n"))
+    with open(os.path.join(dest, "strongSwan.txt"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(parts[0] + "\n\n" + "=" * 78 + "\n\n" + parts[1] + "\n")
     comp = components(version)
-    assert sorted(c["file"] for c in comp["components"]) == sorted(d for _, d in pairs)
+    assert sorted(c["file"] for c in comp["components"]) == sorted([d for _, d in pairs] + ["strongSwan.txt"])
     with open(os.path.join(dest, "components.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(comp, f, ensure_ascii=False, indent=2)
         f.write("\n")
