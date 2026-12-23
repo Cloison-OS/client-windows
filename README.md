@@ -181,6 +181,40 @@ Deux constructions dans deux chemins différents donnent les mêmes binaires et 
 - Sans lui, le CHILD_SA d'un profil nomade échoue (« no acceptable traffic selectors »).
 - Les attributs DNS reçus (`INTERNAL_IP4_DNS`, domaine) ne sont pas encore appliqués.
 
+## Limites connues
+
+Cette section aide à distinguer un vrai défaut de ce qui est voulu, natif ou indépendant de CloisonOS. Elle servira de base à la page « Base de connaissances » du site.
+
+- **Voulu** : choix de sécurité de CloisonOS, qui ne sera pas « corrigé ».
+- **Natif** : limite d'un composant tiers (strongSwan, Windows) ou du protocole lui-même.
+- **Défaut connu** : un ticket est ouvert.
+
+### Performances (natif)
+- **Le débit est limité surtout par charon, le cœur strongSwan, sous Windows.**
+  - Mesures (banc du 2026-12-23 : VM Windows 11 sous Hyper-V, 8 processeurs logiques, passerelle FreeBSD, IKEv2 sur TCP, AES-GCM-256) : environ **77 Mbit/s en réception**, **114 Mbit/s en envoi** et **3 à 4 ms** de latence.
+  - Pendant une réception, `charon-svc` consomme plus d'un cœur.
+  - Sous Windows, strongSwan traite l'ESP en espace utilisateur (libipsec), sans pile IPsec du noyau. Le coût est dans le traitement de chaque paquet : passages entre fils, verrous, appels système, lecture de Wintun.
+  - Ni le chiffrement (AES-GCM par OpenSSL, avec les instructions AES-NI) ni le relais `cloison-ikev2-tcpd` (environ 1 Gbit/s sur banc local) ne sont le facteur limitant.
+  - Aucun réglage de `strongswan.conf` n'y change rien.
+- **Cible du produit** : 20 à 100 Mbit/s pour les usages courants et les gros besoins applicatifs, 1 Gbit/s au plus. Les mesures couvrent les usages courants.
+- **TCP dans TCP**, en mode TCP (RFC 9329) : une application qui parle TCP dans le tunnel passe par une seconde connexion TCP. En cas de pertes sur le réseau, les deux couches retransmettent, et le débit baisse plus qu'en UDP. C'est inhérent à l'encapsulation TCP. Le mode UDP est préférable quand le réseau le permet.
+- **Plafond par tunnel côté passerelle** (ADR-0034, à venir) : 20 Mbit/s en réception et 10 Mbit/s en envoi par défaut, réglables. C'est un plafond voulu d'équité entre utilisateurs.
+
+### Cryptographie et algorithmes (voulu)
+- **Suites ANSSI seulement, sans dégradation** (ADR-0009). IKE : AES-256-GCM, PRF SHA-512 ou SHA-384, ECP-384. ESP : AES-256-GCM. Un pair qui ne les accepte pas est refusé, et aucune suite plus faible n'est proposée.
+- **Signature IKEv2 RFC 7427 obligatoire**, avec SHA-2. La méthode 1 (RSA avec SHA-1) est refusée : FortiClient VPN gratuit, qui n'offre qu'elle, ne peut pas se connecter à une passerelle CloisonOS.
+- **Ni IKEv1, ni DES/3DES, ni MD5, ni SHA-1** pour l'authentification, ni groupes DH de moins de 2048 bits. Seule la détection de NAT d'IKEv2 utilise SHA-1, comme le protocole l'impose.
+- **Authentification par certificat** pour cette version. La méthode cible est encore à décider (ADR-0033).
+
+### Fonctionnement sous Windows
+- **DNS du tunnel non appliqué** (défaut connu, #12). Les serveurs DNS et le domaine envoyés par la passerelle sont ignorés : strongSwan pour Windows ne sait pas les appliquer.
+- **Mode UDP et service IKE de Windows** (natif). Le service Windows IKEEXT peut occuper les ports UDP 500 et 4500, dont charon a besoin en mode UDP : il faut alors arrêter IKEEXT, ou préférer le mode TCP. Le mode TCP n'est pas concerné : le relais local écoute sur `127.0.0.1:14500`.
+- **Politique d'exécution PowerShell** (natif). Windows 11 bloque par défaut les scripts non signés (`Restricted`). L'import de profil se lance donc avec `-ExecutionPolicy RemoteSigned`.
+- **Interface de phase zéro** (voulu). Elle est écrite en PowerShell et WPF en attendant l'interface compilée de la v1 (ADR-0033).
+
+### Côté passerelle (indépendant du poste)
+- **FreeBSD 15 corrompait les réponses** reçues par le relais de la passerelle, quand le délestage des sommes de contrôle est actif sur `lo0`. CloisonOS le contourne par configuration ; le correctif du noyau est à proposer à FreeBSD (Cloison-OS/cloisonos#31). Le poste n'y est pour rien.
+
 ## Licence
 
 Code propre au dépôt : [BSD-2-Clause](LICENSE).
