@@ -44,6 +44,8 @@ BINARIES = ["charon-svc.exe", "swanctl.exe", "libcrypto-3-x64.dll", "wintun.dll"
             "cloison-ikev2-tcpd.exe"]
 GUI = ["gui/CloisonInterface.ps1", "gui/CloisonNomade.psm1", "gui/CloisonWindow.xaml",
        "gui/assets/cloison-os-icone-256.png", "gui/assets/cloison-os-bouclier-256.png",
+       "gui/assets/cloison-os-bouclier-16.png", "gui/assets/cloison-os-bouclier-24.png",
+       "gui/assets/cloison-os-bouclier-32.png", "gui/assets/cloison-os-bouclier-48.png",
        "gui/assets/cloison-os.ico"]
 TOOLS = ["tools/Import-CloisonProfile.ps1", "tools/Remove-CloisonProfile.ps1"]
 ZIP_ONLY = ["tools/Install-CloisonOS.ps1", "tools/Uninstall-CloisonOS.ps1"]

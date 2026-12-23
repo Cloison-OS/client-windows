@@ -92,7 +92,15 @@ function New-ShieldBitmap([int]$Size) {
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
 	$g.Clear([System.Drawing.Color]::Transparent)
 	$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
-	$g.DrawImage($shieldSource, 0, 0, $Size, $Size)
+	# PNG du kit à la taille exacte s'il existe (16, 24, 32, 48 px : plus net qu'une réduction).
+	$exact = Join-Path $assets "cloison-os-bouclier-$Size.png"
+	if (Test-Path -LiteralPath $exact) {
+		$img = [System.Drawing.Image]::FromFile($exact)
+		$g.DrawImage($img, 0, 0, $Size, $Size)
+		$img.Dispose()
+	} else {
+		$g.DrawImage($shieldSource, 0, 0, $Size, $Size)
+	}
 	$g.Dispose()
 	$bmp
 }
@@ -713,15 +721,22 @@ function Set-Setting([string]$Key, $Value) {
 # Bouclier seul (variante petite taille, voir New-ShieldBitmap) et pastille de couleur selon
 # l'état ; quatre icônes créées une fois, à la taille des petites icônes de Windows, sur un
 # fond explicitement transparent (sinon les pixels non dessinés sont quelconques).
-function New-StateIcon([string]$Color) {
+function New-StateIcon([string]$Color, [string]$Glyph) {
+	# Pastille d'état à la manière de Windows Defender : environ 60 % de l'icône, en bas à
+	# droite, avec un symbole blanc (coche : connecté ; croix : échec).
 	$size = [Math]::Max(16, [System.Windows.Forms.SystemInformation]::SmallIconSize.Width)
 	$bmp = New-ShieldBitmap $size
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
-	$g.SmoothingMode = 'AntiAlias'
+	$g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
 	if ($Color) {
-		$d = [int][Math]::Round($size * 0.34); $o = $size - $d; $b = [Math]::Max(1, [int]($d * 0.18))
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), $o, $o, $d, $d)
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), $o + $b, $o + $b, $d - 2 * $b, $d - 2 * $b)
+		$d = [single][Math]::Round($size * 0.6); $o = [single]($size - $d)
+		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), $o, $o, $d, $d)
+		$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), ([single][Math]::Max(1.3, $d * 0.16))
+		$pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+		$pt = { param($x, $y) New-Object System.Drawing.PointF ([single]($o + $d * $x)), ([single]($o + $d * $y)) }
+		if ($Glyph -eq 'check') { $g.DrawLines($pen, [System.Drawing.PointF[]]@((& $pt 0.27 0.52), (& $pt 0.44 0.69), (& $pt 0.74 0.34))) }
+		if ($Glyph -eq 'cross') { $g.DrawLine($pen, (& $pt 0.32 0.32), (& $pt 0.68 0.68)); $g.DrawLine($pen, (& $pt 0.68 0.32), (& $pt 0.32 0.68)) }
+		$pen.Dispose()
 	}
 	$g.Dispose()
 	[System.Drawing.Icon]::FromHandle($bmp.GetHicon())
@@ -729,8 +744,8 @@ function New-StateIcon([string]$Color) {
 $trayIcons = @{
 	Disconnected = New-StateIcon ''
 	Connecting   = New-StateIcon '#F5A623'
-	Connected    = New-StateIcon '#1E8E3E'
-	Error        = New-StateIcon '#E3051B'
+	Connected    = New-StateIcon '#22A045' 'check'
+	Error        = New-StateIcon '#E3051B' 'cross'
 }
 $notify = New-Object System.Windows.Forms.NotifyIcon
 $notify.Icon = $trayIcons.Disconnected
