@@ -18,10 +18,13 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="Profil" VerticalAlignment="Center" Margin="0,0,10,0"/>
             <ComboBox x:Name="ProfileList" Grid.Column="1" DisplayMemberPath="Name"
                       AutomationProperties.Name="Profil de connexion"/>
+            <Button x:Name="AboutButton" Grid.Column="2" Content="À propos et licences" Margin="8,0,0,0"
+                    Padding="10,4"/>
         </Grid>
 
         <TextBlock x:Name="ProfileDetail" Grid.Row="1" Margin="0,8,0,0" Foreground="#555"

@@ -30,6 +30,7 @@ function Get-CloisonPaths {
 		Swanctl  = Join-Path $Root 'bin\swanctl.exe'
 		Relay    = Join-Path $Root 'bin\cloison-ikev2-tcpd.exe'
 		Conf     = Join-Path $Root 'etc\strongswan.conf'
+		Licenses = Join-Path $Root 'licenses'
 		Data     = $data
 		Profiles = Join-Path $data 'profiles'
 	}
@@ -325,7 +326,43 @@ function Start-CloisonProcess {
 	return [System.Diagnostics.Process]::Start($psi)
 }
 
-Export-ModuleMember -Function Get-CloisonPaths, Test-CloisonProfileName, Test-HostName, Test-Cidr, `
+function Read-CloisonComponents {
+	<#
+	Composants livrés et leurs licences (licenses\components.json, écrit par scripts/package.py),
+	pour la fenêtre « À propos et licences ». Chaque fichier de licence doit être un simple nom
+	dans le dossier des licences, et exister ; l'adresse des sources doit être celle des versions
+	CloisonOS sur GitHub. Lève une erreur sinon.
+	#>
+	param([Parameter(Mandatory)][string]$Directory)
+	$json = Join-Path $Directory 'components.json'
+	if (-not (Test-Path -LiteralPath $json -PathType Leaf)) { throw "components.json absent de $Directory" }
+	$d = [System.IO.File]::ReadAllText($json, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+	foreach ($k in 'product', 'version', 'sources', 'components') {
+		if ($null -eq $d.PSObject.Properties[$k]) { throw "components.json : champ $k absent" }
+	}
+	if ($d.sources -notmatch '^https://github\.com/Cloison-OS/client-windows/releases/tag/v[0-9A-Za-z.\-]+$') {
+		throw "components.json : adresse des sources inattendue : $($d.sources)"
+	}
+	$list = foreach ($c in @($d.components)) {
+		foreach ($k in 'name', 'version', 'license', 'file') {
+			if ([string]::IsNullOrWhiteSpace([string]$c.$k)) { throw "components.json : champ $k vide" }
+		}
+		if ($c.file -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*\.txt$') { throw "components.json : nom de fichier refusé : $($c.file)" }
+		$path = Join-Path $Directory $c.file
+		if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "licence absente : $($c.file)" }
+		[pscustomobject]@{
+			Name    = [string]$c.name
+			Version = [string]$c.version
+			License = [string]$c.license
+			Path    = $path
+			Label   = '{0} {1} : {2}' -f $c.name, $c.version, $c.license
+		}
+	}
+	if (@($list).Count -eq 0) { throw 'components.json : aucun composant' }
+	[pscustomobject]@{ Product = [string]$d.product; Version = [string]$d.version; Sources = [string]$d.sources; Components = @($list) }
+}
+
+Export-ModuleMember -Function Get-CloisonPaths, Read-CloisonComponents, Test-CloisonProfileName, Test-HostName, Test-Cidr, `
 	Read-CloisonProfile, ConvertTo-SwanctlConf, Get-TunnelState, Test-AdminOnlyWrite, Test-Elevated, `
 	Set-CloisonAcl, Test-CloisonManifest, `
 	Start-CloisonProcess -Variable CharonPort, CharonNatPort, RelayPort, DefaultTcpPort

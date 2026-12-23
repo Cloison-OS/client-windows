@@ -53,13 +53,55 @@ $xamlText = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'CloisonWindo
 $reader = New-Object System.Xml.XmlNodeReader ([xml]$xamlText)
 $window = [Windows.Markup.XamlReader]::Load($reader)
 $ui = @{}
-foreach ($n in 'ProfileList', 'ProfileDetail', 'StateLight', 'StateText', 'ConnectButton', 'DisconnectButton', 'LogBox') {
+foreach ($n in 'ProfileList', 'ProfileDetail', 'StateLight', 'StateText', 'ConnectButton', 'DisconnectButton', 'LogBox', 'AboutButton') {
 	$ui[$n] = $window.FindName($n)
 	if ($null -eq $ui[$n]) { throw "élément $n absent de CloisonWindow.xaml" }
 }
 
+# --- Fenêtre « À propos et licences » ---------------------------------------------------------
+$aboutXaml = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'CloisonAbout.xaml'), [System.Text.Encoding]::UTF8)
+function New-AboutWindow {
+	$w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$aboutXaml)))
+	$a = @{ Window = $w }
+	foreach ($n in 'AboutTitle', 'ComponentList', 'LicenseText', 'SourcesButton', 'CloseAboutButton') {
+		$a[$n] = $w.FindName($n)
+		if ($null -eq $a[$n]) { throw "élément $n absent de CloisonAbout.xaml" }
+	}
+	$a
+}
+
+function Show-About {
+	try {
+		$info = Read-CloisonComponents -Directory $paths.Licenses
+	} catch {
+		[void][System.Windows.MessageBox]::Show("Liste des licences illisible : $($_.Exception.Message)`nLes textes sont dans $($paths.Licenses).", 'CloisonOS : à propos et licences', 'OK', 'Warning')
+		return
+	}
+	$a = New-AboutWindow
+	$a.AboutTitle.Text = '{0}, version {1}' -f $info.Product, $info.Version
+	$a.ComponentList.ItemsSource = $info.Components
+	$a.ComponentList.add_SelectionChanged({
+		$c = $a.ComponentList.SelectedItem
+		if ($null -eq $c) { return }
+		# Texte borné : un fichier de licence ne dépasse pas quelques dizaines de Kio.
+		$f = Get-Item -LiteralPath $c.Path
+		$a.LicenseText.Text = if ($f.Length -le 1MB) { [System.IO.File]::ReadAllText($c.Path, [System.Text.Encoding]::UTF8) } else { "Fichier trop grand : $($c.Path)" }
+		$a.LicenseText.ScrollToHome()
+	}.GetNewClosure())
+	$a.ComponentList.SelectedIndex = 0
+	$sources = $info.Sources
+	$a.SourcesButton.ToolTip = $sources
+	# Adresse vérifiée par Read-CloisonComponents (versions CloisonOS sur GitHub seulement).
+	$a.SourcesButton.add_Click({ Start-Process $sources }.GetNewClosure())
+	$w = $a.Window
+	$a.CloseAboutButton.add_Click({ $w.Close() }.GetNewClosure())
+	if ($window.IsVisible) { $w.Owner = $window } else { $w.WindowStartupLocation = 'CenterScreen' }
+	[void]$w.ShowDialog()
+}
+
 if ($SelfTest) {
 	$window.Close()
+	[void](New-AboutWindow)
 	Write-Output 'SelfTest : fenêtre chargée'
 	return
 }
@@ -288,6 +330,7 @@ $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $menuOpen = $menu.Items.Add('Ouvrir')
 $menuConnect = $menu.Items.Add('Connecter')
 $menuDisconnect = $menu.Items.Add('Déconnecter')
+$menuAbout = $menu.Items.Add('À propos et licences')
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $menuQuit = $menu.Items.Add('Quitter')
 $notify.ContextMenuStrip = $menu
@@ -298,6 +341,7 @@ $notify.add_DoubleClick($showWindow)
 $menuOpen.add_Click($showWindow)
 $menuConnect.add_Click({ Connect-Profile })
 $menuDisconnect.add_Click({ Disconnect-Profile })
+$menuAbout.add_Click({ Show-About })
 $menuQuit.add_Click({
 	if ($state.Current -in 'Connected', 'Connecting') { Disconnect-Profile -ThenQuit }
 	else { $state.Quitting = $true; $window.Close() }
@@ -306,6 +350,7 @@ $menuQuit.add_Click({
 # --- Événements de la fenêtre --------------------------------------------------------------
 $ui.ConnectButton.add_Click({ Connect-Profile })
 $ui.DisconnectButton.add_Click({ Disconnect-Profile })
+$ui.AboutButton.add_Click({ Show-About })
 $ui.ProfileList.add_SelectionChanged({ Show-ProfileDetail; Set-State 'Disconnected' })
 
 # Fermer la fenêtre la range dans la barre des tâches ; « Quitter » arrête l'interface.
