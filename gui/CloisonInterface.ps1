@@ -92,7 +92,15 @@ function New-ShieldBitmap([int]$Size) {
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
 	$g.Clear([System.Drawing.Color]::Transparent)
 	$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
-	$g.DrawImage($shieldSource, 0, 0, $Size, $Size)
+	# PNG du kit à la taille exacte s'il existe (16, 24, 32, 48 px : plus net qu'une réduction).
+	$exact = Join-Path $assets "cloison-os-bouclier-$Size.png"
+	if (Test-Path -LiteralPath $exact) {
+		$img = [System.Drawing.Image]::FromFile($exact)
+		$g.DrawImage($img, 0, 0, $Size, $Size)
+		$img.Dispose()
+	} else {
+		$g.DrawImage($shieldSource, 0, 0, $Size, $Size)
+	}
 	$g.Dispose()
 	$bmp
 }
@@ -714,22 +722,26 @@ function Set-Setting([string]$Key, $Value) {
 # l'état ; quatre icônes créées une fois, à la taille des petites icônes de Windows, sur un
 # fond explicitement transparent (sinon les pixels non dessinés sont quelconques).
 function New-StateIcon([string]$Color) {
+	# Pastille d'état unie, sans symbole, en bas à droite : environ la moitié de l'icône,
+	# pour laisser voir le bouclier, cerclée de noir. Gris : déconnecté ; orange : connexion ; vert :
+	# connecté ; rouge : échec.
 	$size = [Math]::Max(16, [System.Windows.Forms.SystemInformation]::SmallIconSize.Width)
 	$bmp = New-ShieldBitmap $size
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
-	$g.SmoothingMode = 'AntiAlias'
-	if ($Color) {
-		$d = [int][Math]::Round($size * 0.34); $o = $size - $d; $b = [Math]::Max(1, [int]($d * 0.18))
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), $o, $o, $d, $d)
-		$g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))), $o + $b, $o + $b, $d - 2 * $b, $d - 2 * $b)
-	}
-	$g.Dispose()
+	$g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
+	$d = [single][Math]::Round($size * 0.5); $o = [single]($size - $d)
+	$brush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($Color))
+	$g.FillEllipse($brush, $o, $o, $d, $d)
+	# Liseré noir de 1 px pour détacher la couleur du bouclier (la grise surtout).
+	$pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Black), ([single]1)
+	$g.DrawEllipse($pen, [single]($o + 0.5), [single]($o + 0.5), [single]($d - 1), [single]($d - 1))
+	$pen.Dispose(); $brush.Dispose(); $g.Dispose()
 	[System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 $trayIcons = @{
-	Disconnected = New-StateIcon ''
+	Disconnected = New-StateIcon '#8A94A6'
 	Connecting   = New-StateIcon '#F5A623'
-	Connected    = New-StateIcon '#1E8E3E'
+	Connected    = New-StateIcon '#22A045'
 	Error        = New-StateIcon '#E3051B'
 }
 $notify = New-Object System.Windows.Forms.NotifyIcon
