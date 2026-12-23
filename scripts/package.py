@@ -261,6 +261,9 @@ def wxs(tree, version):
          termine avec le code 3010 (redémarrage nécessaire), et l'utilisateur choisit le moment.
          Constaté en VM : en mode silencieux, Windows Installer redémarrait le poste (1641). -->
     <Property Id="REBOOT" Value="ReallySuppress"/>
+    <!-- Icône CloisonOS du raccourci (sinon celle de conhost.exe) et d'« Applications installées ». -->
+    <Icon Id="cloisonos.ico" SourceFile={quoteattr(os.path.join(tree, "gui", "assets", "cloison-os.ico"))}/>
+    <Property Id="ARPPRODUCTICON" Value="cloisonos.ico"/>
     <!-- Mise à jour : l'ancienne version est retirée APRÈS l'installation de la nouvelle
          (RemoveExistingProducts après InstallExecute), sinon son service est supprimé puis
          recréé sous le même nom, « marqué pour suppression », et ne démarre pas (erreur 1920,
@@ -291,7 +294,7 @@ def wxs(tree, version):
       <Directory Id="ProgramMenuFolder">
         <Component Id="c_shortcut" Guid="9c5a3eb2-7d4f-4b8c-ae30-4f6d8bac2e35" Win64="yes">
           <Shortcut Id="gui" Name={quoteattr(PRODUCT)} Target="{ps}" Arguments="{args}"
-                    WorkingDirectory="INSTALLDIR"/>
+                    WorkingDirectory="INSTALLDIR" Icon="cloisonos.ico" IconIndex="0"/>
           <RegistryValue Root="HKLM" Key="Software\\CloisonOS" Name="shortcut" Type="integer"
                          Value="1" KeyPath="yes"/>
         </Component>

@@ -93,6 +93,8 @@ $s = $shell.CreateShortcut($lnk)
 $s.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
 $s.Arguments = '--headless "' + (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') + '" -NoProfile -STA -ExecutionPolicy RemoteSigned -File "' + (Join-Path $dest 'gui\CloisonInterface.ps1') + '"'
 $s.WorkingDirectory = $dest
+# Icône CloisonOS (sinon celle de conhost.exe).
+$s.IconLocation = (Join-Path $dest 'gui\assets\cloison-os.ico') + ',0'
 $s.Save()
 
 Write-Output "Installé dans $dest ; service $service démarré ; raccourci « $product » créé."
