@@ -83,18 +83,16 @@ $assets = Join-Path $PSScriptRoot 'assets'
 $shield = New-Object System.Windows.Media.Imaging.BitmapImage ([Uri](Join-Path $assets 'cloison-os-icone-256.png'))
 $ui.LogoIcone.Source = $shield
 $ui.Bouclier.Source = $shield
-# Petites tailles (barre des tâches, zone de notification) : bouclier seul, recadré dans l'icône
-# détaillée, sans les arcs (variante « petite taille » validée par le porteur le 2026-12-23) ;
-# centré sans déformation dans un carré transparent. Le logo complet reste pour le raccourci.
-$shieldSource = [System.Drawing.Image]::FromFile((Join-Path $assets 'cloison-os-icone-256.png'))
-$shieldRect = New-Object System.Drawing.Rectangle 30, 16, 196, 224
+# Petites tailles (barre des tâches, zone de notification) : variante « bouclier seul » du kit
+# de marque (docs/brand, décidée par le porteur le 2026-12-23), sur fond transparent. Le logo
+# complet reste pour le raccourci et « Applications installées ».
+$shieldSource = [System.Drawing.Image]::FromFile((Join-Path $assets 'cloison-os-bouclier-256.png'))
 function New-ShieldBitmap([int]$Size) {
 	$bmp = New-Object System.Drawing.Bitmap $Size, $Size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 	$g = [System.Drawing.Graphics]::FromImage($bmp)
 	$g.Clear([System.Drawing.Color]::Transparent)
 	$g.SmoothingMode = 'AntiAlias'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
-	$w = [int][Math]::Round($Size * $shieldRect.Width / $shieldRect.Height)
-	$g.DrawImage($shieldSource, (New-Object System.Drawing.Rectangle ([int](($Size - $w) / 2)), 0, $w, $Size), $shieldRect, [System.Drawing.GraphicsUnit]::Pixel)
+	$g.DrawImage($shieldSource, 0, 0, $Size, $Size)
 	$g.Dispose()
 	$bmp
 }
