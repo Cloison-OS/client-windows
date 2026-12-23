@@ -19,7 +19,8 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 $service = 'cloison-nomade'
-$product = 'CloisonOS accès nomade'
+$product = 'CloisonOS VPN'
+$oldProduct = 'CloisonOS accès nomade'   # nom des versions antérieures à la 0.0.1-rc.3
 $src = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $src 'gui\CloisonNomade.psm1') -Force
 
@@ -77,7 +78,7 @@ foreach ($d in $data, (Join-Path $data 'logs'), (Join-Path $data 'profiles')) {
 # 6. Service (LocalSystem, démarrage automatique).
 $bin = '"' + (Join-Path $dest 'bin\charon-svc.exe') + '"'
 if ($existing) {
-	& sc.exe config $service binPath= $bin start= auto | Out-Null
+	& sc.exe config $service binPath= $bin start= auto DisplayName= $product | Out-Null
 	if ($LASTEXITCODE -ne 0) { Stop-Install "sc.exe config : code $LASTEXITCODE" }
 } else {
 	New-Service -Name $service -BinaryPathName $bin -DisplayName $product -StartupType Automatic `
@@ -85,7 +86,9 @@ if ($existing) {
 }
 Start-Service -Name $service
 
-# 7. Raccourci du menu Démarrer pour tous les utilisateurs.
+# 7. Raccourci du menu Démarrer pour tous les utilisateurs (l'ancien nom est retiré).
+$old = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$oldProduct.lnk"
+if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force }
 $lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$product.lnk"
 $shell = New-Object -ComObject WScript.Shell
 $s = $shell.CreateShortcut($lnk)

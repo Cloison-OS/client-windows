@@ -12,7 +12,8 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 $service = 'cloison-nomade'
-$product = 'CloisonOS accès nomade'
+$product = 'CloisonOS VPN'
+$oldProduct = 'CloisonOS accès nomade'   # nom des versions antérieures à la 0.0.1-rc.3
 $dest = Join-Path $env:ProgramFiles 'CloisonOS'
 if (-not (Test-Path -LiteralPath (Join-Path $dest '.installation-zip'))) {
 	Write-Error "Pas d'installation depuis le .zip dans $dest : pour le .msi, passer par Paramètres, Applications."
@@ -25,8 +26,10 @@ if (Get-Service -Name $service -ErrorAction SilentlyContinue) {
 	& sc.exe delete $service | Out-Null
 	if ($LASTEXITCODE -ne 0) { Write-Error "sc.exe delete : code $LASTEXITCODE"; exit 1 }
 }
-$lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$product.lnk"
-if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+foreach ($n in $product, $oldProduct) {
+	$lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$n.lnk"
+	if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+}
 Remove-Item -LiteralPath $dest -Recurse -Force
 if ($RemoveData) {
 	$data = Join-Path $env:ProgramData 'CloisonOS'

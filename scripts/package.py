@@ -31,7 +31,8 @@ OUT = os.path.join(BUILD, "release")
 
 # Nom du service Windows et de l'application (ADR-0022 ; nom du client à arrêter).
 SERVICE = "cloison-nomade"
-PRODUCT = "CloisonOS accès nomade"
+PRODUCT = "CloisonOS VPN"
+
 # Identifiant de mise à niveau du MSI : fixe pour toute la vie du produit.
 UPGRADE_CODE = "6f1f0a52-5a8e-4f6b-9d1c-3b7a2c9e4d10"
 # Composants sans fichier (dossiers, raccourci) : identifiants fixes. Les autres sont
@@ -292,10 +293,13 @@ def wxs(tree, version):
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Component Id="c_shortcut" Guid="9c5a3eb2-7d4f-4b8c-ae30-4f6d8bac2e35" Win64="yes">
+        <!-- Raccourci « CloisonOS VPN » : composant distinct de celui de l'ancien nom
+             (9c5a3eb2-…), si bien que la mise à jour retire l'ancien raccourci avec l'ancienne
+             version (wixl ne connaît pas RemoveFile). -->
+        <Component Id="c_shortcut_vpn" Guid="4d2e8f61-0b7a-4c39-9e15-7a6c3b8d2f40" Win64="yes">
           <Shortcut Id="gui" Name={quoteattr(PRODUCT)} Target="{ps}" Arguments="{args}"
                     WorkingDirectory="INSTALLDIR" Icon="cloisonos.ico" IconIndex="0"/>
-          <RegistryValue Root="HKLM" Key="Software\\CloisonOS" Name="shortcut" Type="integer"
+          <RegistryValue Root="HKLM" Key="Software\\CloisonOS" Name="shortcut_vpn" Type="integer"
                          Value="1" KeyPath="yes"/>
         </Component>
       </Directory>
@@ -311,7 +315,7 @@ def wxs(tree, version):
     </InstallExecuteSequence>
     <Feature Id="main" Level="1">
       {"".join(f'<ComponentRef Id="{r}"/>' for r in refs)}
-      <ComponentRef Id="c_logs"/><ComponentRef Id="c_profiles"/><ComponentRef Id="c_shortcut"/>
+      <ComponentRef Id="c_logs"/><ComponentRef Id="c_profiles"/><ComponentRef Id="c_shortcut_vpn"/>
     </Feature>
   </Product>
 </Wix>

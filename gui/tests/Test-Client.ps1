@@ -138,7 +138,7 @@ try {
 	New-Item -ItemType Directory -Path $lic | Out-Null
 	[System.IO.File]::WriteAllText((Join-Path $lic 'A.txt'), 'texte A')
 	function Write-Components([string]$File = 'A.txt', [string]$Sources = 'https://github.com/Cloison-OS/client-windows/releases/tag/v0.0.1-rc.3') {
-		$j = @{ product = 'CloisonOS accès nomade'; version = '0.0.1-rc.3'; sources = $Sources
+		$j = @{ product = 'CloisonOS VPN'; version = '0.0.1-rc.3'; sources = $Sources
 			components = @(@{ name = 'Composant A'; version = '1.0'; license = 'BSD-2-Clause'; file = $File }) } | ConvertTo-Json -Depth 4
 		[System.IO.File]::WriteAllText((Join-Path $lic 'components.json'), $j, (New-Object System.Text.UTF8Encoding $false))
 	}
