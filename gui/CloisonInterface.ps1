@@ -465,7 +465,11 @@ function Start-Steps([object[]]$Steps) {
 }
 
 function Start-NextStep {
-	if ($state.Steps.Count -eq 0) { $state.Busy = $false; $state.Step = $null; Update-Buttons; return }
+	if ($state.Steps.Count -eq 0) {
+		# Fin de la séquence : toute interrogation encore en route date d'avant, elle est périmée.
+		$state.Generation++
+		$state.Busy = $false; $state.Step = $null; $state.StepArgs = $null; Update-Buttons; return
+	}
 	$s = $state.Steps.Dequeue()
 	if ($s -is [scriptblock]) { & $s; Start-NextStep; return }
 	Add-Log "> swanctl $($s -join ' ')"
@@ -544,6 +548,8 @@ function Connect-Profile {
 }
 
 function Disconnect-Profile([switch]$ThenQuit) {
+	# Déconnexion déjà en cours : rien à faire (ne pas interrompre --terminate).
+	if ($state.Busy -and $state.StepArgs -and $state.StepArgs[0] -eq '--terminate') { return }
 	# Pendant une connexion : l'étape en cours est arrêtée (« Annuler »).
 	if ($state.Busy -and $state.Step) { Stop-ChildProcess $state.Step; $state.Step = $null; $state.Steps.Clear(); $state.Busy = $false }
 	$state.Generation++
@@ -593,13 +599,14 @@ function Update-Poll {
 			Update-StateVisual
 		}
 		# Relais TCP arrêté pendant une connexion : le tunnel ne peut plus passer.
-		if ($p -and $p.Transport -eq 'tcp' -and $state.Current -eq 'Connected' -and ($null -eq $state.Relay -or $state.Relay.HasExited)) {
+		if (-not $state.Busy -and $p -and $p.Transport -eq 'tcp' -and $state.Current -eq 'Connected' -and ($null -eq $state.Relay -or $state.Relay.HasExited)) {
 			Add-Log 'Relais TCP arrêté : déconnexion.'
 			Disconnect-Profile
 		}
 		return
 	}
-	if ($null -eq $p) { return }
+	# Pas d'interrogation pendant une connexion ou une déconnexion : son résultat serait périmé.
+	if ($null -eq $p -or $state.Busy) { return }
 	$proc = Invoke-Swanctl @('--list-sas', '--ike', $p.Name, '--raw')
 	$state.Poll = @{ Process = $proc; Output = (Watch-Capture $proc); Generation = $state.Generation }
 }
