@@ -46,6 +46,23 @@ if (-not $SelfTest) {
 	foreach ($p in $paths.Root, (Split-Path -Parent $paths.Swanctl)) {
 		if (-not (Test-AdminOnlyWrite $p)) { Show-Fatal "Dossier modifiable par un utilisateur : $p. Réinstallez sous Program Files." }
 	}
+
+	# Une seule interface par session : une seconde instance lancerait un second relais.
+	$script:instance = New-Object System.Threading.Mutex($false, 'Local\CloisonOS-Interface')
+	if (-not $script:instance.WaitOne(0)) {
+		[void][System.Windows.MessageBox]::Show("L'interface CloisonOS est déjà ouverte : son icône est dans la zone de notification (bouclier, près de l'horloge).", 'CloisonOS : accès nomade', 'OK', 'Information')
+		exit 0
+	}
+
+	# Processus laissés par une interface arrêtée brutalement (fermeture de session, mise à jour) :
+	# un « swanctl --log » orphelin garde swanctl.exe ouvert et bloque une mise à jour. Seuls les
+	# processus de l'utilisateur, lancés depuis bin\ et sans interface parente, sont arrêtés.
+	$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+	Get-CimInstance Win32_Process -Filter "Name='swanctl.exe' OR Name='cloison-ikev2-tcpd.exe'" -ErrorAction SilentlyContinue |
+		Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $paths.Root 'bin\'), [StringComparison]::OrdinalIgnoreCase) } |
+		Where-Object { -not (Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue | Where-Object ProcessName -eq 'powershell') } |
+		Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid -eq $me } |
+		ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
 # --- Fenêtre -------------------------------------------------------------------------------
@@ -356,7 +373,15 @@ $ui.ProfileList.add_SelectionChanged({ Show-ProfileDetail; Set-State 'Disconnect
 # Fermer la fenêtre la range dans la barre des tâches ; « Quitter » arrête l'interface.
 $window.add_Closing({
 	# $args[1] : CancelEventArgs de l'événement Closing.
-	if (-not $state.Quitting) { $args[1].Cancel = $true; $window.Hide() }
+	if (-not $state.Quitting) {
+		$args[1].Cancel = $true
+		$window.Hide()
+		# La croix range la fenêtre : le dire la première fois, sinon l'utilisateur croit avoir quitté.
+		if (-not $state.HideTipShown) {
+			$state.HideTipShown = $true
+			$notify.ShowBalloonTip(8000, 'CloisonOS reste actif', "L'interface continue dans la zone de notification. Pour la quitter : clic droit sur le bouclier, puis « Quitter ».", 'Info')
+		}
+	}
 })
 
 $timer = New-Object System.Windows.Threading.DispatcherTimer

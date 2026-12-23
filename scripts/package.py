@@ -255,6 +255,10 @@ def wxs(tree, version):
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description={quoteattr(PRODUCT + " " + version)}/>
     <Media Id="1" Cabinet="cloisonos.cab" EmbedCab="yes"/>
+    <!-- Jamais de redémarrage automatique : si un fichier reste utilisé, l'installation se
+         termine avec le code 3010 (redémarrage nécessaire), et l'utilisateur choisit le moment.
+         Constaté en VM : en mode silencieux, Windows Installer redémarrait le poste (1641). -->
+    <Property Id="REBOOT" Value="ReallySuppress"/>
     <!-- Mise à jour : l'ancienne version est retirée APRÈS l'installation de la nouvelle
          (RemoveExistingProducts après InstallExecute), sinon son service est supprimé puis
          recréé sous le même nom, « marqué pour suppression », et ne démarre pas (erreur 1920,
