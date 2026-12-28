@@ -2,7 +2,8 @@
 
 Client nomade Windows de CloisonOS ([ADR-0033](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0033-windows-nomad-client.md)) : accès IKEv2 à une passerelle CloisonOS, en **UDP** ou en **TCP** (RFC 9329), au choix explicite, sans repli de l'un à l'autre.
 
-- **Phase** : prototype (cœur strongSwan compilé, couche Wintun, interface de phase zéro), pas encore éprouvé sur Windows.
+- **Phase** : prototype (cœur strongSwan, couche Wintun, interface de phase zéro), essayé sur une VM Windows 11 de banc face à une passerelle FreeBSD ; à ne pas utiliser en production.
+- **Publications suspendues** depuis le 28 décembre 2026 : aucune nouvelle version ne paraît pour l'instant, et les pré-versions v0.0.1-rc.3 et v0.0.1-rc.4 ont été retirées.
 - **Pourquoi un client propre** : aucun client du marché ne réunit les trois exigences du client nomade ([ADR-0019](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0019-remote-access-vpn.md)) :
   - signature RFC 7427 en SHA-2 ;
   - IKEv2 sur TCP (RFC 9329) ;
@@ -49,7 +50,6 @@ sh scripts/build-wsl.sh
 - **Résultat** : `build/dist/`, à copier sur la **VM Windows de test**, jamais sur un poste de travail.
 
 **Limites connues du prototype** (client-windows#1) :
-- couche Wintun **compilée mais pas encore éprouvée** sur Windows : l'essai est à faire sur la VM de test ;
 - l'ESP brut n'est pas pris en charge : l'encapsulation UDP est imposée (`encap = yes`) ;
 - pas d'accès aux clés du magasin Windows : le certificat de test est un fichier, sur le banc seulement ;
 - VICI écoute sur `127.0.0.1:4502` sans authentification, ce qui n'est tolérable que sur une VM isolée.
@@ -98,12 +98,11 @@ Le profil est copié sous `%ProgramData%\CloisonOS\profiles\<nom>\`, héritage d
 - **clé du poste en fichier**, lisible par le compte de l'utilisateur, car `swanctl` la lit et la transmet au service. Banc seulement, en attendant le module CNG (lot 2) ;
 - VICI en TCP local sans authentification (tube nommé avec liste d'accès en v1) ;
 - ne fonctionne pas en Constrained Language Mode (postes sous WDAC) ;
-- **pas encore essayée face au service** : l'essai est à faire sur la VM Windows de test ;
 - installation et service : par le `.msi` ou `tools\Install-CloisonOS.ps1` (voir Versions).
 
 ## Versions (client-windows#6)
 
-Chaque version publie, sur la page des versions GitHub :
+Les publications sont suspendues. Chaque version comprend, sur la page des versions GitHub :
 
 | Fichier | Rôle |
 |---|---|
