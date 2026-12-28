@@ -3,7 +3,7 @@
 Client nomade Windows de CloisonOS ([ADR-0033](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0033-windows-nomad-client.md)) : accès IKEv2 à une passerelle CloisonOS, en **UDP** ou en **TCP** (RFC 9329), au choix explicite, sans repli de l'un à l'autre.
 
 - **Phase** : prototype (cœur strongSwan, couche Wintun, interface de phase zéro), essayé sur une VM Windows 11 de banc face à une passerelle FreeBSD ; à ne pas utiliser en production.
-- **Publications suspendues** depuis le 28 décembre 2026 : aucune nouvelle version ne paraît pour l'instant.
+- **Publications suspendues** depuis le 28 décembre 2026 : aucune nouvelle version ne paraît pour l'instant, et les pré-versions v0.0.1-rc.3 et v0.0.1-rc.4 ont été retirées.
 - **Pourquoi un client propre** : aucun client du marché ne réunit les trois exigences du client nomade ([ADR-0019](https://github.com/Cloison-OS/docs/blob/main/docs/decisions/ADR-0019-remote-access-vpn.md)) :
   - signature RFC 7427 en SHA-2 ;
   - IKEv2 sur TCP (RFC 9329) ;
