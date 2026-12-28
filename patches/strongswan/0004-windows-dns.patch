@@ -1,3 +1,7 @@
+SPDX-License-Identifier: GPL-2.0-or-later
+Correctif de strongSwan 6.2.0 pour le client Windows de CloisonOS.
+Modifié en 2026 par Jonathan GENTILHOMME ; distribué sous la licence de strongSwan.
+
 CloisonOS (client-windows#12) : DNS du tunnel sous Windows.
 
 strongSwan 6.2.0 pour Windows n'applique pas les attributs DNS reçus de la passerelle

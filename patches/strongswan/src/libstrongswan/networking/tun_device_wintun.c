@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 CloisonOS
+ * Copyright (C) 2026 Jonathan GENTILHOMME
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
