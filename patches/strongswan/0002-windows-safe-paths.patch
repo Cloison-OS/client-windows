@@ -1,3 +1,7 @@
+SPDX-License-Identifier: GPL-2.0-or-later
+Correctif de strongSwan 6.2.0 pour le client Windows de CloisonOS.
+Modifié en 2026 par Jonathan GENTILHOMME ; distribué sous la licence de strongSwan.
+
 diff -ruN a/src/libstrongswan/library.c b/src/libstrongswan/library.c
 --- a/src/libstrongswan/library.c
 +++ b/src/libstrongswan/library.c

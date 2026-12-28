@@ -228,5 +228,6 @@ Cette section aide à distinguer un vrai défaut de ce qui est voulu, natif ou i
 
 ## Licence
 
-Code propre au dépôt : [BSD-2-Clause](LICENSE).
-strongSwan est sous GPLv2 : un client qui l'embarque est distribué selon ses termes, ou sous licence commerciale de l'éditeur. La frontière avec l'interface, qui tourne dans un processus séparé et communique par VICI, reste à valider juridiquement (ADR-0033).
+- Code propre au dépôt : [BSD-2-Clause](LICENSE).
+- Correctifs de strongSwan et composants tiers : chacun garde sa licence, voir [LICENCES.md](LICENCES.md), [STRONGSWAN.md](STRONGSWAN.md) et [WINTUN.md](WINTUN.md). `wintun.dll` n'est pas un logiciel libre.
+- Nom et logos : exclus de la licence, voir [MARQUES.md](MARQUES.md).
